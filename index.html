@@ -1106,10 +1106,12 @@ function actualizarRutinaActual(){
     mostrarToast('⚠️ No se encontró la rutina original');
     return;
   }
+  const migrados = migrarAjustesMuscularesPorRenombre(ejercicios);
   rutinas[idx].ejercicios = definicion.ejercicios;
   rutinas[idx].rondas = definicion.rondas;
   guardarRutinas(rutinas);
-  mostrarToast(`✅ Rutina actualizada (${definicion.rondas} ronda${definicion.rondas===1?'':'s'})`);
+  const avisoMigracion = migrados > 0 ? ` — 💪 ${migrados} ajuste${migrados===1?'':'s'} muscular${migrados===1?'':'es'} movido${migrados===1?'':'s'} al nombre nuevo` : '';
+  mostrarToast(`✅ Rutina actualizada (${definicion.rondas} ronda${definicion.rondas===1?'':'s'})${avisoMigracion}`);
 }
 
 function renderBotonRutina(){
@@ -1361,6 +1363,7 @@ function usarRutina(id){
     return {
       id: idNuevo('ej'),
       nombre: def.nombre,
+      nombreOriginal: def.nombre, // para detectar renombres al actualizar la rutina (ver moverAjusteMuscular)
       tipo: def.tipo || 'reps',
       carga: def.carga || 'peso',
       series: Array.from({length: rondas}, (_, i) => ({ cantidad: objetivos[i] ?? '', valor: '' }))
@@ -2744,6 +2747,41 @@ function guardarMusculosPersonalizados(obj){
     console.error('Error guardando ajustes de grupos musculares', e);
     return false;
   }
+}
+
+// Cuando se renombra un ejercicio (p.ej. al editar una rutina), su ajuste
+// manual de grupos musculares queda "huérfano" bajo el nombre viejo. Esto
+// mueve esa entrada al nombre nuevo automáticamente, en vez de tener que
+// borrarla a mano desde "Ajustar un ejercicio" (ver conversación: ejercicio
+// "Salto de blqueo" con el ajuste atado al nombre mal escrito).
+// No pisa un ajuste que ya exista bajo el nombre nuevo (por si justo
+// coincide con otro ejercicio ya personalizado) ni hace nada si no había
+// ningún ajuste guardado bajo el nombre viejo.
+function moverAjusteMuscular(nombreViejo, nombreNuevo){
+  const claveVieja = normalizarTexto(nombreViejo);
+  const claveNueva = normalizarTexto(nombreNuevo);
+  if(!claveVieja || !claveNueva || claveVieja === claveNueva) return false;
+  const ajustes = leerMusculosPersonalizados();
+  if(!(claveVieja in ajustes)) return false;
+  if(claveNueva in ajustes) return false; // no pisar un ajuste ya existente a propósito
+  ajustes[claveNueva] = ajustes[claveVieja];
+  delete ajustes[claveVieja];
+  guardarMusculosPersonalizados(ajustes);
+  return true;
+}
+
+// Recorre los ejercicios de la rutina que se está editando y, para cada uno
+// que haya cambiado de nombre desde que se cargó (ver `nombreOriginal` en
+// usarRutina), migra su ajuste muscular personalizado. Se llama al guardar
+// los cambios de la rutina (actualizarRutinaActual).
+function migrarAjustesMuscularesPorRenombre(listaEjercicios){
+  let migrados = 0;
+  listaEjercicios.forEach(e => {
+    if(e.nombreOriginal && e.nombre && e.nombre.trim() !== e.nombreOriginal && normalizarTexto(e.nombre) !== normalizarTexto(e.nombreOriginal)){
+      if(moverAjusteMuscular(e.nombreOriginal, e.nombre.trim())) migrados++;
+    }
+  });
+  return migrados;
 }
 
 // Punto único de entrada para saber qué grupos trabaja un ejercicio: si hay
