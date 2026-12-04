@@ -498,9 +498,20 @@ function escapeHtml(v){
   return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-/* ============ localStorage: sesiones propias ============ */
+/* ============ Sesiones propias: base interna (IndexedDB) + resumen en localStorage ============
+   3-dic (Hugo: "tenemos que solucionar el que no se graben sesiones por falta de memoria en el navegador"):
+   fuerza_sesiones vivía entera en localStorage (~5 MB para TODAS las apps del sitio), con la curva de pulso
+   de cada sesión (pulsoMuestras). Si no entraba, guardarSesiones devolvía false y la sesión se perdía sin
+   aviso. Ahora, igual que Correr y Kayak: las sesiones completas van a la base fuerza_almacen (almacén
+   'datos'), con copia en memoria y migración verificada; en localStorage, con la MISMA clave, queda un
+   resumen sin pulsoMuestras (_resumen:true) para Mi plan y Nutrición. Sin IndexedDB, como antes. */
+const BIG_DB_NOMBRE = 'fuerza_almacen', BIG_DB_STORE = 'datos', CAMPOS_PESADOS_SESION = ['pulsoMuestras'];
+let bigDb = null, bigEnBase = false, bigCacheTxt = null, bigCola = Promise.resolve();
+const ALMACEN_LOG = [];
+function almacenLog(msg){ ALMACEN_LOG.push(new Date().toLocaleTimeString() + ' ' + msg); if(ALMACEN_LOG.length > 30) ALMACEN_LOG.shift(); console.log('[almacén]', msg); }
 function leerSesiones(){
   try{
+    if(bigEnBase) return bigCacheTxt ? JSON.parse(bigCacheTxt) : [];
     const raw = localStorage.getItem(K_SESIONES);
     return raw ? JSON.parse(raw) : [];
   }catch(e){
@@ -510,6 +521,19 @@ function leerSesiones(){
 }
 
 function guardarSesiones(lista){
+  if(bigEnBase){
+    const t = JSON.stringify(lista);
+    bigCacheTxt = t;
+    bigCola = bigCola.then(() => idbPut(bigDb, K_SESIONES, t)).catch(e => {
+      almacenLog('no se pudo escribir en la base (' + (e && e.message) + ')');
+      let ok = false;
+      try{ localStorage.setItem(K_SESIONES, t); ok = true; }catch(e2){}
+      alert(ok ? 'La base interna falló: la sesión quedó guardada en el espacio compartido del navegador.'
+               : 'No se pudo guardar la sesión de fuerza ni en la base interna ni en el espacio compartido. No cierres la app y avisá.');
+    });
+    escribirResumenSesiones(lista);
+    return true;
+  }
   try{
     localStorage.setItem(K_SESIONES, JSON.stringify(lista));
     return true;
@@ -517,6 +541,73 @@ function guardarSesiones(lista){
     console.error('Error guardando sesiones de fuerza', e);
     return false;
   }
+}
+function resumenSesionFuerza(s){
+  const r = {};
+  for(const c in s){ if(!CAMPOS_PESADOS_SESION.includes(c)) r[c] = s[c]; }
+  r._resumen = true;
+  return r;
+}
+function escribirResumenSesiones(lista){
+  try{ localStorage.removeItem(K_SESIONES); }catch(e){}
+  try{ localStorage.setItem(K_SESIONES, JSON.stringify(lista.map(resumenSesionFuerza))); }
+  catch(e){ almacenLog('no entró el resumen para Mi plan en el espacio compartido (' + e.message + ')'); }
+}
+function idbReq(rq){ return new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }); }
+function idbGet(db, k){ return idbReq(db.transaction(BIG_DB_STORE, 'readonly').objectStore(BIG_DB_STORE).get(k)); }
+function idbPut(db, k, v){
+  return new Promise((res, rej) => {
+    const tx = db.transaction(BIG_DB_STORE, 'readwrite');
+    tx.objectStore(BIG_DB_STORE).put(v, k);
+    tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('transacción abortada'));
+  });
+}
+function abrirBaseFuerza(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(BIG_DB_NOMBRE, 1);
+    r.onupgradeneeded = () => { if(!r.result.objectStoreNames.contains(BIG_DB_STORE)) r.result.createObjectStore(BIG_DB_STORE); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error || new Error('no se pudo abrir la base'));
+    r.onblocked = () => rej(new Error('base bloqueada'));
+  });
+}
+// las de la base son las completas; de localStorage, una completa se agrega o reemplaza, un resumen nunca pisa a una completa
+function combinarSesiones(enBase, enLocal){
+  const mapa = new Map(enBase.map(x => [x.id, x]));
+  for(const x of enLocal){
+    if(x._resumen){ if(!mapa.has(x.id)) mapa.set(x.id, x); continue; }
+    mapa.set(x.id, x);
+  }
+  return Array.from(mapa.values());
+}
+async function initBigStore(){
+  if(!window.indexedDB){ almacenLog('este navegador no tiene IndexedDB: todo sigue en el espacio compartido'); return; }
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().then(ok => almacenLog('almacenamiento persistente: ' + (ok ? 'concedido' : 'no concedido'))); }catch(e){}
+  let db;
+  try{ db = await abrirBaseFuerza(); }
+  catch(e){ almacenLog('no se pudo abrir la base (' + e.message + '): todo sigue en el espacio compartido'); return; }
+  bigDb = db;
+  try{
+    const parse = t => { try{ return t ? JSON.parse(t) : []; }catch(e){ return []; } };
+    const leerLocal = () => { try{ return localStorage.getItem(K_SESIONES); }catch(e){ return null; } };
+    let enBaseTxt = await idbGet(db, K_SESIONES), lsTxt = leerLocal(), final, txt;
+    for(let intento = 0; ; intento++){
+      final = combinarSesiones(parse(enBaseTxt), parse(lsTxt));
+      txt = JSON.stringify(final);
+      if(txt !== enBaseTxt){
+        await idbPut(db, K_SESIONES, txt);
+        if(await idbGet(db, K_SESIONES) !== txt) throw new Error('la copia leída de la base no coincide');
+        enBaseTxt = txt;
+      }
+      const ahora = leerLocal();
+      if(ahora === lsTxt) break;
+      if(intento >= 4) throw new Error('localStorage cambió durante la migración');
+      lsTxt = ahora;
+    }
+    bigCacheTxt = txt; bigEnBase = true;   // verificado: recién ahora se reemplaza localStorage por el resumen
+    escribirResumenSesiones(final);
+    almacenLog('sesiones en la base interna (' + final.length + ')');
+  }catch(e){ bigEnBase = false; almacenLog('las sesiones siguen en el espacio compartido, no se borró nada (' + e.message + ')'); }
 }
 
 /* ============ localStorage: rutinas (circuitos guardados) ============ */
@@ -2543,7 +2634,13 @@ function finalizarSesionEnVivo(){
 
   const lista = leerSesiones();
   lista.push(sesion);
-  guardarSesiones(lista);
+  if(!guardarSesiones(lista)){
+    // No perder datos: se avisa, la sesión queda en memoria y se reintenta cada 20 s y al volver a la app
+    sesionesSinGuardar.push(sesion);
+    reintentarSesionesSinGuardar();
+    alert('⚠️ No se pudo guardar la sesión de fuerza: el espacio del navegador está lleno. No cierres la app: se va a reintentar sola. Si podés, liberá espacio (por ejemplo archivando sesiones viejas en Kayak o Correr).');
+    return;
+  }
   upsertEnRegistroForma({ fecha, deporte: 'fuerza', tss, duracionSeg: minutos * 60, calorias, id });
 
   renderPlanHoyBanner();
@@ -3293,10 +3390,16 @@ function guardarSesion(){
 
   const lista = leerSesiones();
   const idx = lista.findIndex(s => s.id === id);
-  if(idx >= 0) lista[idx] = sesion; else lista.push(sesion);
-  guardarSesiones(lista);
+  // 3-dic: al editar se conserva lo que el formulario no tiene (pulso promedio y máximo, curva de pulso, calorías,
+  // tiempos de trabajo y pausa): antes se perdían al completar reps y peso con ✏️ Editar, y Nutrición decía "falta pulso"
+  if(idx >= 0) lista[idx] = Object.assign({}, lista[idx], sesion); else lista.push(sesion);
+  if(!guardarSesiones(lista)){   // 3-dic: antes seguía como si se hubiera guardado
+    alert('⚠️ No se pudo guardar: el espacio del navegador está lleno. Lo que cargaste sigue en el formulario; probá de nuevo en un rato o liberá espacio.');
+    return;
+  }
 
-  upsertEnRegistroForma({ fecha, deporte: 'fuerza', tss, duracionSeg: duracion * 60, id });
+  const guardada = lista.find(x => x.id === id) || sesion;
+  upsertEnRegistroForma({ fecha, deporte: 'fuerza', tss, duracionSeg: duracion * 60, calorias: guardada.calorias != null ? guardada.calorias : undefined, id });
 
   mostrarToast(editandoId ? '✅ Sesión actualizada' : '✅ Sesión guardada');
   limpiarFormulario();
@@ -3374,6 +3477,21 @@ function cargarSesionEnFormulario(id){
   mostrarTab('registrar');
 }
 
+// sesiones que no se pudieron guardar (espacio lleno sin base interna): se reintenta, nunca se descartan
+const sesionesSinGuardar = [];
+let reintentoSinGuardar = null;
+function reintentarSesionesSinGuardar(){
+  if(!sesionesSinGuardar.length) return;
+  const lista = leerSesiones();
+  sesionesSinGuardar.forEach(s => { if(!lista.some(x => x.id === s.id)) lista.push(s); });
+  if(guardarSesiones(lista)){
+    sesionesSinGuardar.splice(0).forEach(s => upsertEnRegistroForma({ fecha: s.fecha, deporte: 'fuerza', tss: s.tss, duracionSeg: s.duracionMin * 60, calorias: s.calorias, id: s.id }));
+    clearInterval(reintentoSinGuardar); reintentoSinGuardar = null;
+    renderHistorial(); mostrarToast('✅ Ahora sí se guardó la sesión de fuerza');
+  } else if(!reintentoSinGuardar){ reintentoSinGuardar = setInterval(reintentarSesionesSinGuardar, 20000); }
+}
+document.addEventListener('visibilitychange', () => { if(!document.hidden) reintentarSesionesSinGuardar(); });
+
 function borrarSesion(id){
   if(!confirm('¿Borrar esta sesión? No se puede deshacer.')) return;
   const lista = leerSesiones().filter(s => s.id !== id);
@@ -3411,6 +3529,8 @@ if(estadoVivoGuardado){
 }
 limpiarFormularioPlan();
 renderPlanHoyBanner();
+// 3-dic: sesiones a la base interna; al terminar de abrirla se vuelve a dibujar lo que las usa
+initBigStore().then(() => { try{ renderHistorial(); renderPlanHoyBanner(); }catch(e){ console.error(e); } });
 
 // Mide el alto REAL del header (sticky) y lo deja como variable CSS, para que
 // la tarjeta de cronómetro de la sesión en vivo se pegue justo debajo —

@@ -8,7 +8,7 @@ Registro de sesiones de fuerza: rutinas, ejercicios y músculos, sesión en vivo
 ## Lo propio de este repo
 
 - No tiene número de versión visible. Si se agrega, que sea con el mismo formato que Bici o Kayak.
-- `fuerza_sesiones`: `{id, fecha:'AAAA-MM-DD' (sin hora), duracionMin, rpeSesion, tss, ejercicios, tiempoTrabajoMin, tiempoPausaMin, rutinaOrigenId, pulsoPromedio, pulsoMax, calorias, pulsoMuestras}`. Mi plan lo lee así: si cambia el formato, avisar y adaptar Mi plan.
+- `fuerza_sesiones`: `{id, fecha:'AAAA-MM-DD' (sin hora), duracionMin, rpeSesion, tss, ejercicios, tiempoTrabajoMin, tiempoPausaMin, rutinaOrigenId, pulsoPromedio, pulsoMax, calorias, pulsoMuestras}`. Mi plan lo lee así: si cambia el formato, avisar y adaptar Mi plan. Desde el 3-dic las sesiones completas van a IndexedDB `fuerza_almacen` (almacén `datos`, clave `fuerza_sesiones`; `leerSesiones`/`guardarSesiones` con copia en memoria, `initBigStore` migra verificando) y en localStorage queda el mismo arreglo **sin `pulsoMuestras`** y con `_resumen:true` (lo leen Mi plan y Nutrición). Si no se puede guardar, se avisa y la sesión queda en memoria reintentándose (`sesionesSinGuardar`); nunca decir "Guardada" si no se guardó. Al editar se fusiona con la guardada (`Object.assign`) para no perder pulso, curva y calorías.
 - Otras claves: `fuerza_rutinas`, `fuerza_planes`, `plan_fuerza`, `fuerza_musculos_personalizados`, `fuerza_sesion_en_vivo` (para recuperar una sesión cortada).
 - TSS: `RPE × minutos / 6` (RPE 10 × 60 min = 100), con upsert en `entrenamiento_forma_registro` con `deporte:'fuerza'`. Al borrar una sesión, se borra también su entrada ahí.
 - El reloj Garmin no entrega en vivo las series ni las repeticiones por BLE a apps de terceros: no prometerlo.
