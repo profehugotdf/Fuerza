@@ -109,6 +109,9 @@
   .sv-res .lbl{font-size:10.5px; color:var(--texto-sec); text-transform:uppercase; letter-spacing:.5px;}
   .sv-aviso{background:rgba(255,176,32,.12); border:1px solid rgba(255,176,32,.35); border-radius:10px; padding:9px 11px; font-size:12px; line-height:1.5; margin:6px 0;}
   .sv-error{background:rgba(255,84,112,.12); border:1px solid rgba(255,84,112,.35); border-radius:10px; padding:9px 11px; font-size:12px; line-height:1.5; margin:6px 0;}
+  .sv-protocolo{background:var(--card2); border-radius:12px; padding:10px 12px; margin:4px 0 10px; font-size:12.5px; line-height:1.55;}
+  .sv-protocolo h3{margin:0 0 4px; font-size:13.5px; color:var(--acento2);}
+  .sv-protocolo ol,.sv-protocolo ul{margin:4px 0 6px; padding-left:18px;}
   .sv-nota{font-size:11.5px; color:var(--texto-sec); line-height:1.55;}
   .sv-fila-salto{display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--borde); font-size:13.5px;}
   .sv-fila-salto:last-child{border-bottom:none;}
@@ -358,13 +361,14 @@
       </div>
       <label for="svArchivo">Video del salto (de lado, cuerpo entero con los pies a la vista)</label>
       <input type="file" id="svArchivo" accept="video/*" onchange="svCargarVideo(this.files[0])" style="margin-bottom:8px;">
+      <div id="svProtocolo" class="sv-protocolo"></div>
       <details class="sv-nota">
         <summary style="cursor:pointer; font-weight:700; color:var(--texto);">Cómo grabarlo</summary>
         <ol style="padding-left:18px; margin:8px 0 0;">
           <li>Celular quieto (apoyado o en un trípode), a la altura de la cadera y de lado, a 2–3 m. Que se vean los pies durante todo el salto, con buena luz.</li>
           <li>Cámara nativa del Samsung en <b>Cámara lenta</b> (240 cuadros/s si tu modo lo permite). Con 30 cuadros/s el error es de unos 4 cm; con 240, menos de 1 cm.</li>
-          <li>CMJ y SJ con las manos en la cadera, para que los brazos no sumen. Caer con las piernas extendidas y en el mismo lugar.</li>
-          <li>Elegí acá el video y, mirando el cuadro a cuadro, marcá el <b>despegue</b> (primer cuadro sin contacto) y el <b>aterrizaje</b> (primer cuadro con contacto). En el DJ marcá también el <b>contacto inicial</b> tras la caída.</li>
+          <li>Cámara a ras del piso y apuntando a los pies da la mejor vista del despegue y el aterrizaje.</li>
+          <li>Elegí acá el video y, mirando el cuadro a cuadro, marcá el <b>despegue</b> (primer cuadro sin ningún contacto con el piso) y el <b>aterrizaje</b> (primer cuadro con contacto). Usá el zoom para ver la luz entre la suela y el piso.</li>
         </ol>
       </details>
     </div>
@@ -3689,10 +3693,42 @@ function escribirSaltos(lista){
   catch(e){ console.error('No se pudieron guardar los saltos', e); return false; }
 }
 
+
+const SV_PROTOCOLO = {
+  cmj: '<h3>CMJ — salto con contramovimiento</h3>' +
+    'Mide la potencia de piernas aprovechando el estiramiento previo del músculo (el uso más parecido al deporte).' +
+    '<ol><li>Parado, pies al ancho de caderas, <b>manos en la cadera</b> todo el salto.</li>' +
+    '<li>Bajá rápido hasta donde te sea natural (rodillas más o menos a 90°) e inmediatamente subí lo más fuerte que puedas, sin pausa abajo.</li>' +
+    '<li>En el aire, piernas y pies extendidos. Caé en el mismo lugar con las piernas casi rectas.</li>' +
+    '<li>Marcá <b>despegue</b> y <b>aterrizaje</b>.</li></ol>' +
+    '<b>Repeticiones:</b> 3 saltos válidos, con 30–60 s de pausa; se anota el mejor.',
+  sj: '<h3>SJ — salto desde sentadilla fija</h3>' +
+    'Mide la fuerza explosiva pura, sin ayuda del estiramiento previo.' +
+    '<ol><li>Bajá a sentadilla con las rodillas a unos 90° y <b>quedate quieto 2–3 segundos</b>. Manos en la cadera.</li>' +
+    '<li>Saltá hacia arriba lo más fuerte posible <b>sin bajar antes</b>: si se ve un hundimiento previo en el video, ese salto no vale.</li>' +
+    '<li>Piernas extendidas en el aire y caída en el mismo lugar.</li>' +
+    '<li>Marcá <b>despegue</b> y <b>aterrizaje</b>.</li></ol>' +
+    '<b>Repeticiones:</b> 3 saltos válidos, 30–60 s de pausa; el mejor. ' +
+    'Si hacés CMJ y SJ el mismo día, la diferencia entre los dos ((CMJ − SJ) / SJ) indica cuánto aprovechás el estiramiento previo.',
+  dj: '<h3>DJ — salto en caída (drop jump)</h3>' +
+    'Mide la capacidad reactiva: cuánto saltás y cuán poco tiempo estás en el piso. Es el más exigente para tendones y articulaciones: hacelo solo con el cuerpo descansado y entrada en calor, y si recién empezás con pliometría, arrancá con 20 cm.' +
+    '<ol><li>Parate sobre un cajón o escalón estable de <b>20–40 cm</b> (el mismo siempre que compares). Manos en la cadera.</li>' +
+    '<li>Da un paso al frente sin saltar ni empujar: dejate caer.</li>' +
+    '<li>Al tocar el piso, <b>rebotá enseguida lo más alto posible</b> con el menor tiempo de contacto. Rodillas casi extendidas, como "pisar sobre una brasa".</li>' +
+    '<li>Caé en el mismo lugar con las piernas extendidas. El cajón y el piso tienen que verse en el video.</li>' +
+    '<li>Marcá <b>contacto inicial</b> (primer cuadro con el pie tocando el piso tras la caída), <b>despegue</b> y <b>aterrizaje</b>.</li></ol>' +
+    '<b>Resultado:</b> RSI = altura del salto (m) / tiempo de contacto (s). Más alto es mejor; subir el RSI es subir la altura, bajar el contacto, o las dos. ' +
+    'Contactos de 150–250 ms son los típicos de un rebote reactivo; más de 250 ms indica que fue más una sentadilla que un rebote. ' +
+    '<b>Repeticiones:</b> 3 saltos válidos, 1–2 min de pausa; el de mejor RSI. ' +
+    'Si querés ver con qué altura de cajón rendís mejor, probá 20, 30 y 40 cm y quedate con la que da el RSI más alto.'
+};
+const SV_PROTOCOLO_COMUN = '<div class="sv-nota" style="margin-top:6px;"><b>Para todos:</b> entrada en calor de 5–10 min, sin fatiga previa, mismo calzado, mismo horario y mismo orden si vas a comparar entre días. Un salto cuenta solo si cayó extendido y sin pasos; si dudás, repetilo.</div>';
+
 // ---- estado del video ----
 const sv = {url:null, dt:0, t0:0, n:0, cuadro:0, marcas:{}, zoom:false, resultado:null, ocupado:false};
 
 function svCambioTipo(){
+  document.getElementById('svProtocolo').innerHTML = SV_PROTOCOLO[document.getElementById('svTipo').value] + SV_PROTOCOLO_COMUN;
   const dj = document.getElementById('svTipo').value === 'dj';
   document.getElementById('svBtnContacto').style.display = dj ? '' : 'none';
   if(!dj) delete sv.marcas.contacto;
