@@ -94,6 +94,24 @@
   .sesion-ejercicios{color:var(--texto-sec); font-size:12.5px; margin-top:7px; line-height:1.5;}
   .acciones-hist{display:flex; gap:8px; margin-top:10px;}
   .acciones-hist button{flex:1;}
+
+  /* Saltos (5-dic) */
+  .sv-video-caja{position:relative; background:#000; border-radius:12px; overflow:hidden; margin-bottom:8px;}
+  .sv-video-caja video{width:100%; display:block; max-height:52vh; object-fit:contain; transform-origin:50% 50%; transition:transform .15s;}
+  .sv-paso{display:flex; gap:6px; margin-bottom:8px;}
+  .sv-paso button{flex:1;}
+  .sv-marcas{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;}
+  .sv-marcas button{flex:1; min-width:30%;}
+  .sv-marca-ok{border-color:var(--ok) !important; color:var(--ok) !important;}
+  .sv-res{display:flex; gap:8px; margin:8px 0;}
+  .sv-res > div{flex:1; background:var(--card2); border-radius:12px; padding:12px; text-align:center;}
+  .sv-res .num{font-size:26px; font-weight:800; color:var(--acento2); line-height:1.1;}
+  .sv-res .lbl{font-size:10.5px; color:var(--texto-sec); text-transform:uppercase; letter-spacing:.5px;}
+  .sv-aviso{background:rgba(255,176,32,.12); border:1px solid rgba(255,176,32,.35); border-radius:10px; padding:9px 11px; font-size:12px; line-height:1.5; margin:6px 0;}
+  .sv-error{background:rgba(255,84,112,.12); border:1px solid rgba(255,84,112,.35); border-radius:10px; padding:9px 11px; font-size:12px; line-height:1.5; margin:6px 0;}
+  .sv-nota{font-size:11.5px; color:var(--texto-sec); line-height:1.55;}
+  .sv-fila-salto{display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--borde); font-size:13.5px;}
+  .sv-fila-salto:last-child{border-bottom:none;}
   .toast{position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ok);
     color:#04240f; padding:10px 18px; border-radius:99px; font-size:13.5px; font-weight:700;
     opacity:0; pointer-events:none; transition:opacity .25s, transform .25s; z-index:99;}
@@ -142,6 +160,7 @@
     <button id="tabBtnHistorial" onclick="mostrarTab('historial')">📋 Historial</button>
     <button id="tabBtnRutinas" onclick="mostrarTab('rutinas')">🔁 Rutinas</button>
     <button id="tabBtnMusculos" onclick="mostrarTab('musculos')">💪 Músculos</button>
+    <button id="tabBtnSaltos" onclick="mostrarTab('saltos')">🦘 Saltos</button>
   </nav>
 </header>
 
@@ -310,6 +329,79 @@
     <div class="card">
       <h2>Ejercicios ajustados a mano</h2>
       <div id="listaAjustesGuardados"></div>
+    </div>
+  </section>
+
+  <section id="tab-saltos">
+    <div class="card">
+      <h2>Test de salto con la cámara</h2>
+      <div class="fila">
+        <div>
+          <label for="svTipo">Test</label>
+          <select id="svTipo" onchange="svCambioTipo()">
+            <option value="cmj">CMJ — con contramovimiento</option>
+            <option value="sj">SJ — desde sentadilla fija</option>
+            <option value="dj">DJ — salto en caída</option>
+          </select>
+        </div>
+        <div>
+          <label for="svFps">Cuadros/s al grabar</label>
+          <select id="svFps" onchange="svRecalcular()">
+            <option value="30">30 (video común)</option>
+            <option value="60">60</option>
+            <option value="120">120 (lenta ×4)</option>
+            <option value="240" selected>240 (lenta ×8)</option>
+            <option value="480">480</option>
+            <option value="960">960</option>
+          </select>
+        </div>
+      </div>
+      <label for="svArchivo">Video del salto (de lado, cuerpo entero con los pies a la vista)</label>
+      <input type="file" id="svArchivo" accept="video/*" onchange="svCargarVideo(this.files[0])" style="margin-bottom:8px;">
+      <details class="sv-nota">
+        <summary style="cursor:pointer; font-weight:700; color:var(--texto);">Cómo grabarlo</summary>
+        <ol style="padding-left:18px; margin:8px 0 0;">
+          <li>Celular quieto (apoyado o en un trípode), a la altura de la cadera y de lado, a 2–3 m. Que se vean los pies durante todo el salto, con buena luz.</li>
+          <li>Cámara nativa del Samsung en <b>Cámara lenta</b> (240 cuadros/s si tu modo lo permite). Con 30 cuadros/s el error es de unos 4 cm; con 240, menos de 1 cm.</li>
+          <li>CMJ y SJ con las manos en la cadera, para que los brazos no sumen. Caer con las piernas extendidas y en el mismo lugar.</li>
+          <li>Elegí acá el video y, mirando el cuadro a cuadro, marcá el <b>despegue</b> (primer cuadro sin contacto) y el <b>aterrizaje</b> (primer cuadro con contacto). En el DJ marcá también el <b>contacto inicial</b> tras la caída.</li>
+        </ol>
+      </details>
+    </div>
+
+    <div class="card" id="svCardVideo" style="display:none;">
+      <h2>Marcá los cuadros</h2>
+      <div class="sv-video-caja"><video id="svVideo" playsinline muted preload="auto" onclick="svZoomToque(event)"></video></div>
+      <div class="sv-nota" id="svInfoVideo" style="margin-bottom:6px;"></div>
+      <input type="range" id="svSlider" min="0" max="0" step="1" value="0" oninput="svIrACuadro(+this.value)" style="width:100%; margin-bottom:8px;">
+      <div class="sv-paso">
+        <button class="btn btn-mini" onclick="svPaso(-10)">◀◀ −10</button>
+        <button class="btn btn-mini" onclick="svPaso(-1)">◀ −1</button>
+        <button class="btn btn-mini" onclick="svPaso(1)">+1 ▶</button>
+        <button class="btn btn-mini" onclick="svPaso(10)">+10 ▶▶</button>
+      </div>
+      <div class="sv-marcas">
+        <button class="btn btn-secundario" id="svBtnContacto" onclick="svMarcar('contacto')" style="display:none;">📍 Contacto inicial</button>
+        <button class="btn btn-secundario" id="svBtnDespegue" onclick="svMarcar('despegue')">📍 Despegue</button>
+        <button class="btn btn-secundario" id="svBtnAterrizaje" onclick="svMarcar('aterrizaje')">📍 Aterrizaje</button>
+      </div>
+      <button class="btn btn-mini" id="svBtnZoom" onclick="svAlternarZoom()">🔍 Zoom (tocá el video donde están los pies)</button>
+      <div class="sv-nota" style="margin-top:8px;">Duración de un cuadro del video: <input type="number" id="svDt" step="0.01" min="0.05" style="width:90px; display:inline-block; margin:0 4px;" onchange="svCambioDt()"> ms (se detecta sola; solo tocala si los cuadros no avanzan de a uno).</div>
+    </div>
+
+    <div class="card" id="svCardResultado" style="display:none;">
+      <h2>Resultado</h2>
+      <div id="svResultado"></div>
+      <label for="svNota" style="margin-top:8px;">Nota (opcional)</label>
+      <input type="text" id="svNota" placeholder="Ej: antes de entrenar, con sueño, sin calentar…">
+      <button class="btn btn-primario" onclick="svGuardar()">💾 Guardar salto</button>
+      <div id="svGuardadoMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Mis saltos</h2>
+      <div id="svResumen"></div>
+      <div id="svHistorial"></div>
     </div>
   </section>
 
@@ -918,14 +1010,17 @@ function mostrarTab(nombre){
   document.getElementById('tab-historial').classList.toggle('activa', nombre==='historial');
   document.getElementById('tab-rutinas').classList.toggle('activa', nombre==='rutinas');
   document.getElementById('tab-musculos').classList.toggle('activa', nombre==='musculos');
+  document.getElementById('tab-saltos').classList.toggle('activa', nombre==='saltos');
   document.getElementById('tab-vivo').classList.remove('activa');
   document.getElementById('tabBtnRegistrar').classList.toggle('activa', nombre==='registrar');
   document.getElementById('tabBtnHistorial').classList.toggle('activa', nombre==='historial');
   document.getElementById('tabBtnRutinas').classList.toggle('activa', nombre==='rutinas');
   document.getElementById('tabBtnMusculos').classList.toggle('activa', nombre==='musculos');
+  document.getElementById('tabBtnSaltos').classList.toggle('activa', nombre==='saltos');
   if(nombre === 'historial') renderHistorial();
   if(nombre === 'rutinas') mostrarSubModoRutinas(modoRutinasVista);
   if(nombre === 'musculos') renderMusculos();
+  if(nombre === 'saltos') svRender();
 }
 
 /* ============ Ejercicios (formulario) ============ */
@@ -3527,6 +3622,300 @@ if(estadoVivoGuardado){
   actualizarTSS();
   renderBotonRutina();
 }
+/* ============ Saltos: test con la cámara del celular (5-dic, pedido de Hugo) ============
+   El video se mide cuadro a cuadro: la altura sale del TIEMPO DE VUELO (h = g·t²/8, Bosco) y el tiempo se
+   cuenta en cuadros / (cuadros por segundo al GRABAR). Se cuentan cuadros y no segundos del reproductor
+   porque las cámaras lentas del Samsung guardan el video con la duración estirada (240 → 30 cuadros/s
+   de reproducción): contar cuadros no depende de eso. Hugo marca a mano despegue y aterrizaje (error de
+   ±1 cuadro); no hay visión por computadora. Clave compartida `entrenamiento_saltos` (la lee Mi plan):
+   [{id, fecha:'AAAA-MM-DD', hora:'HH:MM', tipo:'cmj'|'sj'|'dj', alturaCm, vueloMs, contactoMs?, rsi?,
+     fpsCaptura, nota?, v:1}]. Sin el video: solo el resultado, pesa unos 150 bytes por salto. */
+const K_SALTOS = 'entrenamiento_saltos';
+/*SALTO-INI*/
+const SV_G = 9.81;
+// marcas: {despegue, aterrizaje, contacto?} = números de cuadro. fps = cuadros/s al grabar.
+function calcularSalto(tipo, fps, marcas){
+  if(!(fps > 0)) return {error:'Falta indicar los cuadros por segundo de la grabación.'};
+  const d = marcas.despegue, a = marcas.aterrizaje;
+  if(d == null || a == null) return {error:'Marcá el despegue y el aterrizaje.'};
+  if(a <= d) return {error:'El aterrizaje tiene que ser después del despegue.'};
+  const vueloS = (a - d) / fps;
+  const alturaCm = 100 * SV_G * vueloS * vueloS / 8;
+  // cuánto cambia la altura si me equivoco por un cuadro en una de las dos marcas
+  const vueloMas = (a - d + 1) / fps;
+  const errCm = 100 * SV_G * vueloMas * vueloMas / 8 - alturaCm;
+  const r = {vueloMs: Math.round(vueloS * 1000), alturaCm: Math.round(alturaCm * 10) / 10, errCm: Math.round(errCm * 10) / 10, avisos: []};
+  if(tipo === 'dj'){
+    const c = marcas.contacto;
+    if(c == null) return {error:'En el salto en caída marcá también el contacto inicial.'};
+    if(d <= c) return {error:'El despegue tiene que ser después del contacto inicial.'};
+    const contactoS = (d - c) / fps;
+    r.contactoMs = Math.round(contactoS * 1000);
+    r.rsi = Math.round((alturaCm / 100) / contactoS * 100) / 100;
+    if(r.contactoMs < 80 || r.contactoMs > 600) r.avisos.push('Tiempo de contacto de ' + r.contactoMs + ' ms: es poco habitual, revisá los cuadros marcados.');
+  }
+  if(vueloS < 0.2) r.avisos.push('Vuelo de ' + r.vueloMs + ' ms: muy corto para un salto vertical, revisá las marcas.');
+  if(alturaCm > 80) r.avisos.push('Altura de ' + r.alturaCm + ' cm: parece demasiado alta, revisá las marcas y los cuadros por segundo.');
+  if(r.errCm > 2) r.avisos.push('Con ' + fps + ' cuadros/s un cuadro de diferencia cambia la altura unos ' + r.errCm + ' cm. Con cámara lenta (240) es menos de 1 cm.');
+  return r;
+}
+// Mejor salto de cada día para un tipo, ordenado por fecha ascendente.
+function mejoresPorDia(lista, tipo){
+  const m = {};
+  lista.forEach(x => { if(x.tipo === tipo && x.alturaCm > 0 && (!m[x.fecha] || x.alturaCm > m[x.fecha])) m[x.fecha] = x.alturaCm; });
+  return Object.keys(m).sort().map(f => ({fecha: f, alturaCm: m[f]}));
+}
+// Compara el último día con el promedio de los días anteriores de los últimos `dias` días.
+function comparacionConPromedio(lista, tipo, dias){
+  const dd = mejoresPorDia(lista, tipo);
+  if(dd.length < 3) return null;
+  const ult = dd[dd.length - 1];
+  const limite = new Date(ult.fecha + 'T12:00:00').getTime() - dias * 86400000;
+  const prev = dd.slice(0, -1).filter(x => new Date(x.fecha + 'T12:00:00').getTime() >= limite);
+  if(prev.length < 2) return null;
+  const prom = prev.reduce((a, x) => a + x.alturaCm, 0) / prev.length;
+  return {fecha: ult.fecha, alturaCm: ult.alturaCm, promedioCm: Math.round(prom * 10) / 10, difPct: Math.round((ult.alturaCm / prom - 1) * 1000) / 10, n: prev.length};
+}
+/*SALTO-FIN*/
+
+const SV_TIPOS = {cmj:'CMJ', sj:'SJ', dj:'DJ (caída)'};
+let svSinGuardar = [];   // saltos que no entraron en el almacenamiento: quedan acá y se reintentan
+function leerSaltos(){
+  try{ const raw = localStorage.getItem(K_SALTOS); return raw ? JSON.parse(raw) : []; }
+  catch(e){ console.error('Error leyendo saltos', e); return []; }
+}
+function escribirSaltos(lista){
+  try{ localStorage.setItem(K_SALTOS, JSON.stringify(lista)); return true; }
+  catch(e){ console.error('No se pudieron guardar los saltos', e); return false; }
+}
+
+// ---- estado del video ----
+const sv = {url:null, dt:0, t0:0, n:0, cuadro:0, marcas:{}, zoom:false, resultado:null, ocupado:false};
+
+function svCambioTipo(){
+  const dj = document.getElementById('svTipo').value === 'dj';
+  document.getElementById('svBtnContacto').style.display = dj ? '' : 'none';
+  if(!dj) delete sv.marcas.contacto;
+  svActualizarMarcas();
+}
+
+function svCargarVideo(archivo){
+  if(!archivo) return;
+  const v = document.getElementById('svVideo');
+  if(sv.url) URL.revokeObjectURL(sv.url);
+  sv.url = URL.createObjectURL(archivo);
+  sv.marcas = {}; sv.resultado = null; sv.dt = 0; sv.n = 0; sv.cuadro = 0; sv.zoom = false;
+  v.style.transform = '';
+  document.getElementById('svCardVideo').style.display = 'block';
+  document.getElementById('svCardResultado').style.display = 'none';
+  document.getElementById('svInfoVideo').textContent = 'Leyendo el video…';
+  v.src = sv.url;
+  v.onerror = () => { document.getElementById('svInfoVideo').textContent = 'No se pudo abrir este video en el navegador. Probá con otro formato (el de la cámara nativa suele andar).'; };
+  v.onloadedmetadata = () => svDetectarCuadros(v);
+  svCambioTipo();
+}
+
+// Mide cuánto dura un cuadro EN LA LÍNEA DE TIEMPO DEL VIDEO: reproduce despacio un instante y anota el
+// tiempo de cada cuadro presentado. Se usa la mediana de los saltos entre cuadros (aguanta el ruido de
+// los tiempos y que se saltee alguno) y se afina con el tramo completo: dt = tramo / cantidad de saltos.
+function svDtDesdeTiempos(tiempos){
+  if(tiempos.length < 6) return 0;
+  const d = [];
+  for(let i = 1; i < tiempos.length; i++){ const x = tiempos[i] - tiempos[i-1]; if(x > 1e-4) d.push(x); }
+  if(d.length < 5) return 0;
+  const ord = d.slice().sort((a, b) => a - b);
+  const med = ord[Math.floor(ord.length / 2)];
+  const tramo = tiempos[tiempos.length - 1] - tiempos[0];
+  const k = Math.max(1, Math.round(tramo / med));
+  return tramo / k;
+}
+function svDetectarCuadros(v){
+  if(!('requestVideoFrameCallback' in v)){
+    sv.dt = 1/30; svTerminarDeteccion(v, 'Este navegador no informa los cuadros: se supone 30 cuadros/s del video. Ajustá la duración del cuadro más abajo si no avanza bien.', 0, 1/30);
+    return;
+  }
+  const tiempos = [];
+  let paro = false;
+  const fin = () => {
+    if(paro) return; paro = true;
+    v.pause();
+    const dt = svDtDesdeTiempos(tiempos);
+    if(!dt){ svTerminarDeteccion(v, 'No se pudo medir los cuadros: se supone 30 cuadros/s del video. Ajustá la duración del cuadro más abajo.', 0, 1/30); return; }
+    // el primer cuadro leído puede ser el 1 y no el 0: de él solo interesa la fase dentro de la grilla de cuadros
+    let fase = tiempos[0] - Math.round(tiempos[0] / dt) * dt;
+    if(fase < 0 || fase > dt * 0.9) fase = 0;
+    svTerminarDeteccion(v, '', fase, dt);
+  };
+  const cb = (now, meta) => {
+    if(paro) return;
+    tiempos.push(meta.mediaTime);
+    if(tiempos.length >= 60 || meta.mediaTime >= v.duration - 0.05) fin(); else v.requestVideoFrameCallback(cb);
+  };
+  v.requestVideoFrameCallback(cb);
+  v.currentTime = 0;
+  v.playbackRate = 0.25;
+  v.play().catch(() => {});
+  setTimeout(fin, 3000);   // por si el celular no entrega cuadros
+}
+function svTerminarDeteccion(v, aviso, t0, dt){
+  if(dt) sv.dt = dt;
+  if(t0 != null) sv.t0 = t0;
+  sv.n = Math.max(1, Math.floor((v.duration - sv.t0) / sv.dt));
+  document.getElementById('svDt').value = Math.round(sv.dt * 10000) / 10;
+  const sl = document.getElementById('svSlider'); sl.max = sv.n - 1; sl.value = 0;
+  svIrACuadro(0);
+  svInfoTexto(aviso);
+}
+function svInfoTexto(aviso){
+  const fps = +document.getElementById('svFps').value;
+  const estirado = sv.dt * fps;
+  let txt = sv.n + ' cuadros en el video';
+  if(Math.abs(estirado - 1) > 0.15) txt += ' · el video está estirado ×' + (Math.round(estirado * 10) / 10) + ' respecto de lo real (normal en la cámara lenta)';
+  document.getElementById('svInfoVideo').textContent = (aviso ? aviso + ' ' : '') + txt;
+}
+function svCambioDt(){
+  const ms = parseFloat(document.getElementById('svDt').value);
+  if(!(ms > 0.05)) return;
+  sv.dt = ms / 1000;
+  const v = document.getElementById('svVideo');
+  sv.n = Math.max(1, Math.floor((v.duration - sv.t0) / sv.dt));
+  document.getElementById('svSlider').max = sv.n - 1;
+  svIrACuadro(Math.min(sv.cuadro, sv.n - 1));
+  svInfoTexto('');
+}
+
+function svIrACuadro(i){
+  const v = document.getElementById('svVideo');
+  i = Math.max(0, Math.min(sv.n - 1, Math.round(i)));
+  sv.cuadro = i;
+  v.pause();
+  v.currentTime = Math.min(v.duration, sv.t0 + (i + 0.5) * sv.dt);   // mitad del cuadro: cae seguro dentro de él
+  document.getElementById('svSlider').value = i;
+  svActualizarMarcas();
+}
+function svPaso(d){ svIrACuadro(sv.cuadro + d); }
+
+function svMarcar(cual){
+  sv.marcas[cual] = sv.cuadro;
+  svActualizarMarcas();
+  svRecalcular();
+}
+function svActualizarMarcas(){
+  const nombres = {contacto:'Contacto inicial', despegue:'Despegue', aterrizaje:'Aterrizaje'};
+  const ids = {contacto:'svBtnContacto', despegue:'svBtnDespegue', aterrizaje:'svBtnAterrizaje'};
+  Object.keys(ids).forEach(k => {
+    const b = document.getElementById(ids[k]);
+    const m = sv.marcas[k];
+    b.classList.toggle('sv-marca-ok', m != null);
+    b.textContent = '📍 ' + nombres[k] + (m != null ? ' · cuadro ' + m : '');
+  });
+}
+function svAlternarZoom(){
+  sv.zoom = !sv.zoom;
+  const v = document.getElementById('svVideo');
+  v.style.transform = sv.zoom ? 'scale(2.6)' : '';
+}
+function svZoomToque(ev){
+  if(!sv.zoom) return;
+  const v = document.getElementById('svVideo');
+  const r = v.getBoundingClientRect();
+  // el rectángulo ya está escalado: se lleva el origen al punto tocado (en % del video sin escala)
+  const x = Math.max(0, Math.min(100, (ev.clientX - r.left) / r.width * 100));
+  const y = Math.max(0, Math.min(100, (ev.clientY - r.top) / r.height * 100));
+  v.style.transformOrigin = x + '% ' + y + '%';
+}
+
+function svRecalcular(){
+  const tipo = document.getElementById('svTipo').value;
+  const fps = +document.getElementById('svFps').value;
+  if(sv.n) svInfoTexto('');
+  const card = document.getElementById('svCardResultado');
+  if(sv.marcas.despegue == null || sv.marcas.aterrizaje == null){ card.style.display = 'none'; sv.resultado = null; return; }
+  const r = calcularSalto(tipo, fps, sv.marcas);
+  card.style.display = 'block';
+  document.getElementById('svGuardadoMsg').innerHTML = '';
+  if(r.error){ sv.resultado = null; document.getElementById('svResultado').innerHTML = '<div class="sv-aviso">' + escapeHtml(r.error) + '</div>'; return; }
+  sv.resultado = r;
+  let html = '<div class="sv-res"><div><div class="num">' + r.alturaCm.toFixed(1) + '</div><div class="lbl">Altura (cm)</div></div>' +
+    '<div><div class="num">' + r.vueloMs + '</div><div class="lbl">Vuelo (ms)</div></div></div>';
+  if(r.rsi != null) html += '<div class="sv-res"><div><div class="num">' + r.contactoMs + '</div><div class="lbl">Contacto (ms)</div></div><div><div class="num">' + r.rsi.toFixed(2) + '</div><div class="lbl">RSI (m/s)</div></div></div>';
+  html += '<div class="sv-nota">Precisión: ±' + Math.abs(r.errCm).toFixed(1) + ' cm por cada cuadro de error al marcar.</div>';
+  r.avisos.forEach(a => { html += '<div class="sv-aviso">' + escapeHtml(a) + '</div>'; });
+  document.getElementById('svResultado').innerHTML = html;
+}
+
+function svGuardar(){
+  if(!sv.resultado){ return; }
+  const r = sv.resultado;
+  const ahora = new Date();
+  const reg = {
+    id: idNuevo('sv'), fecha: hoyISO(),
+    hora: String(ahora.getHours()).padStart(2,'0') + ':' + String(ahora.getMinutes()).padStart(2,'0'),
+    tipo: document.getElementById('svTipo').value, alturaCm: r.alturaCm, vueloMs: r.vueloMs,
+    fpsCaptura: +document.getElementById('svFps').value, v: 1
+  };
+  if(r.contactoMs != null){ reg.contactoMs = r.contactoMs; reg.rsi = r.rsi; }
+  const nota = document.getElementById('svNota').value.trim();
+  if(nota) reg.nota = nota;
+  const lista = leerSaltos().concat(svSinGuardar, [reg]);
+  const msg = document.getElementById('svGuardadoMsg');
+  if(escribirSaltos(lista)){
+    svSinGuardar = [];
+    msg.innerHTML = '<div class="sv-nota" style="color:var(--ok); margin-top:8px;">Guardado ✓ (' + reg.alturaCm.toFixed(1) + ' cm)</div>';
+    mostrarToast('Salto guardado');
+    document.getElementById('svNota').value = '';
+    sv.marcas = {}; sv.resultado = null; svActualizarMarcas();
+    document.getElementById('svCardResultado').style.display = 'none';
+    svRenderHistorial();
+  }else{
+    svSinGuardar.push(reg);
+    msg.innerHTML = '<div class="sv-error">No se pudo guardar: el espacio del navegador está lleno. El salto (' + reg.alturaCm.toFixed(1) + ' cm) queda en pantalla y se reintenta al guardar el próximo; liberá espacio con la app de Backup o borrando sesiones viejas.</div>';
+  }
+}
+
+function svBorrar(id){
+  if(!confirm('¿Borrar este salto?')) return;
+  const lista = leerSaltos().filter(x => x.id !== id);
+  if(!escribirSaltos(lista)) { alert('No se pudo borrar: el espacio del navegador no responde.'); return; }
+  svRenderHistorial();
+}
+
+function svRender(){ svCambioTipo(); svRenderHistorial(); }
+function svRenderHistorial(){
+  const lista = leerSaltos().concat(svSinGuardar);
+  const res = document.getElementById('svResumen');
+  const hist = document.getElementById('svHistorial');
+  if(!lista.length){
+    res.innerHTML = '';
+    hist.innerHTML = '<div class="vacio">Todavía no hay saltos guardados.<br>Grabá uno en cámara lenta y cargalo arriba.</div>';
+    return;
+  }
+  let html = '';
+  ['cmj','sj','dj'].forEach(t => {
+    const dd = mejoresPorDia(lista, t);
+    if(!dd.length) return;
+    const mejor = Math.max.apply(null, dd.map(x => x.alturaCm));
+    const cmp = comparacionConPromedio(lista, t, 28);
+    html += '<div class="sv-fila-salto"><div><b>' + SV_TIPOS[t] + '</b><div class="sv-nota">' + dd.length + ' día' + (dd.length === 1 ? '' : 's') + ' · mejor ' + mejor.toFixed(1) + ' cm</div></div>';
+    if(cmp){
+      const color = cmp.difPct <= -5 ? 'var(--mal)' : (cmp.difPct >= 5 ? 'var(--ok)' : 'var(--texto-sec)');
+      html += '<div style="text-align:right;"><b style="color:' + color + ';">' + (cmp.difPct > 0 ? '+' : '') + cmp.difPct + '%</b><div class="sv-nota">último vs promedio 28 días (' + cmp.promedioCm + ' cm)</div></div>';
+    }
+    html += '</div>';
+  });
+  html += '<div class="sv-nota" style="margin-top:6px;">El % compara el último día con tu propio promedio reciente (se necesitan al menos 3 días con saltos). Una baja sostenida del CMJ puede indicar fatiga neuromuscular; es una señal orientativa, no un diagnóstico.</div>';
+  res.innerHTML = html;
+  const ult = lista.slice().sort((a, b) => (a.fecha + (a.hora||'')) < (b.fecha + (b.hora||'')) ? 1 : -1).slice(0, 30);
+  hist.innerHTML = '<div style="margin-top:10px;"></div>' + ult.map(x => {
+    let det = x.vueloMs + ' ms';
+    if(x.rsi != null) det += ' · contacto ' + x.contactoMs + ' ms · RSI ' + Number(x.rsi).toFixed(2);
+    return '<div class="sv-fila-salto"><div><b>' + formatearFecha(x.fecha) + '</b> ' + (x.hora || '') + ' · ' + (SV_TIPOS[x.tipo] || x.tipo) +
+      '<div class="sv-nota">' + escapeHtml(det) + (x.nota ? ' · ' + escapeHtml(x.nota) : '') + '</div></div>' +
+      '<div style="text-align:right; white-space:nowrap;"><b style="color:var(--acento2); font-size:16px;">' + Number(x.alturaCm).toFixed(1) + ' cm</b> ' +
+      '<button class="btn btn-mini" onclick="svBorrar(\'' + escapeAttr(x.id) + '\')">✕</button></div></div>';
+  }).join('');
+}
+
 limpiarFormularioPlan();
 renderPlanHoyBanner();
 // 3-dic: sesiones a la base interna; al terminar de abrirla se vuelve a dibujar lo que las usa
