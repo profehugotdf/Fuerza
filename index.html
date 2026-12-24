@@ -145,6 +145,19 @@
   .musculo-pct{width:34px; flex-shrink:0; text-align:right; color:var(--texto-sec); font-size:11px;}
   .musculo-barra-fondo{flex:1; background:var(--card2); border-radius:6px; height:10px; overflow:hidden;}
   .musculo-barra{height:100%; border-radius:6px;}
+  .musculo-detalle{flex:1; min-width:0;}
+  .musculo-sub{font-size:11px; color:var(--texto-sec); margin-top:2px;}
+  .recup-listos{margin-top:6px; padding:10px 12px; background:var(--card2); border:1px solid var(--borde);
+    border-radius:10px; font-size:12.5px; line-height:1.5;}
+  .descanso-box{margin-top:12px; padding:12px; background:var(--card2); border:1px solid var(--borde); border-radius:12px;}
+  .descanso-box.listo{border-color:var(--ok);}
+  .descanso-box.listo .cronometro-num{color:var(--ok);}
+  .descanso-etiqueta{font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--texto-sec); margin-bottom:4px; font-weight:700;}
+  .descanso-config{display:flex; align-items:center; justify-content:center; gap:8px; margin-top:10px;
+    font-size:12px; color:var(--texto-sec);}
+  .descanso-config select{width:auto; margin:0; padding:5px 8px; font-size:12.5px;}
+  .serie input.sugerido{color:var(--texto-sec); font-style:italic;}
+  .hint-sugerido{font-size:11px; color:var(--texto-sec); margin:2px 0 6px;}
   .diagramas-fila{display:flex; justify-content:center; gap:10px;}
   .diagramas-fila svg{width:48%; max-width:185px;}
   .diagramas-etiquetas{display:flex; justify-content:center; gap:0; font-size:10.5px; color:var(--texto-sec); margin-top:6px;}
@@ -295,6 +308,7 @@
         <div class="toggle-modo">
           <button id="btnModoMusculosSesion" class="on" onclick="mostrarSubModoMusculos('sesion')">Por sesión</button>
           <button id="btnModoMusculosPeriodo" onclick="mostrarSubModoMusculos('periodo')">Por período</button>
+          <button id="btnModoMusculosRecup" onclick="mostrarSubModoMusculos('recup')">Recuperación</button>
         </div>
       </div>
       <div id="musculosSelector"></div>
@@ -314,6 +328,14 @@
       <div id="musculosLeyenda"></div>
       <div class="tss-nota">
         ⚠️ Estimado a partir del nombre del ejercicio (busca palabras clave como "sentadilla", "press de banca", "dominadas", etc.) y la cantidad de series — no de un análisis biomecánico real. Ejercicios con nombres poco claros o no reconocidos no suman a ningún grupo.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Series por semana</h2>
+      <div id="seriesSemana"></div>
+      <div class="tss-nota">
+        Series efectivas de los últimos 7 días (hoy incluido): cada serie suma el peso del grupo en ese ejercicio (1 = músculo principal, 0,5 = secundario). La franja 10–20 es una referencia general para ganar músculo; para mantener alcanza con menos. No es una prescripción.
       </div>
     </div>
 
@@ -433,6 +455,23 @@
         <button class="btn btn-secundario" id="btnPausaVivo" onclick="alternarPausaVivo()">⏸️ Pausa</button>
       </div>
       <div id="vivoProgreso" style="color:var(--texto-sec); font-size:12.5px; margin-top:10px;"></div>
+      <div id="descansoBox" class="descanso-box" style="display:none;">
+        <div id="descansoEtiqueta" class="descanso-etiqueta">Descanso</div>
+        <div id="descansoNum" class="cronometro-num" style="font-size:42px;">--</div>
+        <button class="btn btn-primario" style="margin-top:8px;" onclick="saltarDescanso()">▶️ Listo, sigo</button>
+      </div>
+      <div id="descansoConfig" class="descanso-config">
+        <label for="selDescanso">⏲️ Descanso entre series</label>
+        <select id="selDescanso" onchange="cambiarDescansoSeg(this.value)">
+          <option value="0">Sin aviso</option>
+          <option value="30">30 s</option>
+          <option value="45">45 s</option>
+          <option value="60">60 s</option>
+          <option value="90">90 s</option>
+          <option value="120">2 min</option>
+          <option value="180">3 min</option>
+        </select>
+      </div>
     </div>
     <div class="card" id="tarjetaChecklistVivo">
       <h2>Ejercicios</h2>
@@ -1084,7 +1123,9 @@ function leerCamposFormulario(){
       const valor = filaSerie.querySelector('.serie-valor');
       if(ej.series[idx]){
         ej.series[idx].cantidad = cantidad ? cantidad.value : '';
-        ej.series[idx].valor = valor ? valor.value : '';
+        const valorNuevo = valor ? valor.value : '';
+        if(String(ej.series[idx].valor) !== String(valorNuevo)) delete ej.series[idx].sugerido; // lo corrigió a mano
+        ej.series[idx].valor = valorNuevo;
       }
     });
   });
@@ -1198,7 +1239,7 @@ function renderEjercicios(){
       <div class="serie">
         <span class="n">${idx+1}</span>
         <input type="number" class="serie-cantidad" min="0" step="1" placeholder="${cantidadPlaceholder}" value="${escapeAttr(s.cantidad)}">
-        <input type="number" class="serie-valor" min="0" step="${valorStep}" ${valorMax} placeholder="${valorPlaceholder}" value="${escapeAttr(s.valor)}">
+        <input type="number" class="serie-valor${s.sugerido ? ' sugerido' : ''}" min="0" step="${valorStep}" ${valorMax} placeholder="${valorPlaceholder}" value="${escapeAttr(s.valor)}" oninput="this.classList.remove('sugerido')">
         <button onclick="quitarSerie('${ej.id}', ${idx})" title="Quitar serie">✕</button>
       </div>
     `).join('');
@@ -1220,6 +1261,7 @@ function renderEjercicios(){
           </div>
         </div>
         ${seriesHtml}
+        ${ej.series.some(s => s.sugerido) && ej.sugeridoDe ? `<div class="hint-sugerido">↺ Pesos precargados de tu sesión del ${formatearFecha(ej.sugeridoDe)} — corregí los que hoy cambien.</div>` : ''}
         <button class="btn btn-mini agregar-serie" onclick="leerCamposFormulario(); agregarSerie('${ej.id}')">+ Serie</button>
       </div>
     `;
@@ -1542,6 +1584,26 @@ function hayDatosEnFormulario(){
     e.series.some(s => s.cantidad !== '' || s.valor !== ''));
 }
 
+// Completa el peso de cada serie con el de la última sesión que tuvo ese
+// ejercicio (solo ejercicios con carga en KG). Queda marcado como "sugerido"
+// (gris e itálica) hasta que se lo toca; si hoy se usó otro peso, se corrige.
+function precargarUltimosPesos(lista){
+  const sesiones = leerSesiones();
+  lista.forEach(ej => {
+    if(ej.carga !== 'peso') return;
+    const ult = ultimosValoresDeEjercicio(sesiones, ej.nombre, normalizarTexto);
+    if(!ult) return;
+    let alguno = false;
+    ej.series.forEach((serie, i) => {
+      const kg = pesoSugeridoParaSerie(ult.valores, i);
+      if(kg !== null && (serie.valor === '' || serie.valor === null || serie.valor === undefined)){
+        serie.valor = kg; serie.sugerido = true; alguno = true;
+      }
+    });
+    if(alguno) ej.sugeridoDe = ult.fecha;
+  });
+}
+
 function usarRutina(id){
   const rutina = leerRutinas().find(r => r.id === id);
   if(!rutina) return;
@@ -1559,6 +1621,7 @@ function usarRutina(id){
       series: Array.from({length: rondas}, (_, i) => ({ cantidad: objetivos[i] ?? '', valor: '' }))
     };
   });
+  precargarUltimosPesos(ejercicios);
   rutinaActualId = id;
   renderEjercicios();
   renderBotonRutina();
@@ -2383,6 +2446,7 @@ function cerrarSegmentoVivo(){
 }
 
 function cambiarEstadoVivo(pausar){
+  if(!pausar) detenerDescanso();
   cerrarSegmentoVivo();
   vivoEnPausa = pausar;
   actualizarBotonPausaVivo();
@@ -2583,6 +2647,9 @@ function mostrarSeccionVivo(){
     renderVivoLista();
   }
   actualizarBotonPausaVivo();
+  detenerDescanso();
+  document.getElementById('descansoConfig').style.display = modoGuiado ? 'none' : 'flex';
+  document.getElementById('selDescanso').value = String(leerDescansoSeg());
 
   if(vivoTimerHandle) clearInterval(vivoTimerHandle);
   actualizarCronometroVivo();
@@ -2636,6 +2703,76 @@ function toggleItemVivo(idx){
   if(marcandoHecho) cambiarEstadoVivo(true); // asumo que termina y empieza a descansar
   guardarEstadoVivo();
   renderVivoLista();
+  if(marcandoHecho && vivoItems.some(it => !it.hecho)) iniciarDescanso(); // si era el último, no hay a qué volver
+  else detenerDescanso();
+}
+
+/* ---- Descanso entre series (modo checklist) ----
+   Al tildar un ejercicio la sesión pasa a "pausa" (eso ya estaba); ahora
+   además arranca una cuenta regresiva con aviso sonoro (y vibración) para
+   saber cuándo volver. Se calcula contra una hora de fin, no restando de a
+   uno, así no se atrasa si el teléfono frena el temporizador. */
+const K_DESCANSO_SEG = 'fuerza_descanso_seg';
+let descansoFinMs = null, descansoHandle = null, descansoAvisado = false, descansoUltimoTick = null;
+
+function leerDescansoSeg(){
+  try{
+    const v = parseInt(localStorage.getItem(K_DESCANSO_SEG), 10);
+    return Number.isFinite(v) && v >= 0 ? v : 60;
+  }catch(e){ return 60; }
+}
+
+function cambiarDescansoSeg(valor){
+  try{ localStorage.setItem(K_DESCANSO_SEG, String(parseInt(valor, 10) || 0)); }catch(e){ console.error('No se pudo guardar el descanso', e); }
+  if(!(parseInt(valor, 10) > 0)) detenerDescanso();
+}
+
+function iniciarDescanso(){
+  const seg = leerDescansoSeg();
+  if(!seg || modoGuiado){ detenerDescanso(); return; }
+  obtenerAudioCtxGuiado(); // el toque que tildó el ejercicio habilita el audio
+  descansoFinMs = Date.now() + seg * 1000;
+  descansoAvisado = false;
+  descansoUltimoTick = null;
+  document.getElementById('descansoBox').style.display = 'block';
+  document.getElementById('descansoBox').classList.remove('listo');
+  document.getElementById('descansoEtiqueta').textContent = 'Descanso';
+  if(descansoHandle) clearInterval(descansoHandle);
+  descansoHandle = setInterval(tickDescanso, 250);
+  tickDescanso();
+}
+
+function tickDescanso(){
+  if(descansoFinMs === null) return;
+  const resta = Math.ceil((descansoFinMs - Date.now()) / 1000);
+  const num = document.getElementById('descansoNum');
+  if(resta > 0){
+    if(num) num.textContent = formatearDuracion(resta * 1000);
+    if(resta <= 3 && resta !== descansoUltimoTick){ descansoUltimoTick = resta; sonidoTickFinal(); }
+    return;
+  }
+  if(num) num.textContent = '00:00';
+  if(descansoHandle){ clearInterval(descansoHandle); descansoHandle = null; }
+  if(!descansoAvisado){
+    descansoAvisado = true;
+    sonidoAvisoCambio();
+    try{ if(navigator.vibrate) navigator.vibrate([200, 100, 200]); }catch(e){}
+    document.getElementById('descansoEtiqueta').textContent = '¡A trabajar!';
+    document.getElementById('descansoBox').classList.add('listo');
+  }
+}
+
+function detenerDescanso(){
+  if(descansoHandle){ clearInterval(descansoHandle); descansoHandle = null; }
+  descansoFinMs = null;
+  const box = document.getElementById('descansoBox');
+  if(box) box.style.display = 'none';
+}
+
+// "Listo, sigo": corta el descanso y vuelve a contar como trabajo.
+function saltarDescanso(){
+  detenerDescanso();
+  if(vivoEnPausa) cambiarEstadoVivo(false);
 }
 
 function finalizarSesionEnVivo(){
@@ -2648,6 +2785,7 @@ function finalizarSesionEnVivo(){
     const seguir = confirm('Todavía no tildaste ningún ejercicio, así que no hay nada para guardar.\n\nAceptar = seguir con la sesión (el cronómetro sigue corriendo).\nCancelar = descartar esta sesión en vivo.');
     if(seguir) return; // vuelve a la vista en vivo tal cual estaba, sin tocar nada
     detenerTimerGuiado();
+    detenerDescanso();
     if(vivoTimerHandle){ clearInterval(vivoTimerHandle); vivoTimerHandle = null; }
     liberarWakeLock();
     borrarEstadoVivo();
@@ -2680,6 +2818,7 @@ function finalizarSesionEnVivo(){
   rpeSesion = Math.min(10, Math.max(1, rpeSesion));
 
   detenerTimerGuiado();
+  detenerDescanso();
   if(vivoTimerHandle){ clearInterval(vivoTimerHandle); vivoTimerHandle = null; }
   liberarWakeLock();
 
@@ -2754,6 +2893,7 @@ function descartarSesionEnVivo(){
   if(!confirm('¿Descartar esta sesión en vivo? Se pierde el tiempo y lo tildado.')) return;
 
   detenerTimerGuiado();
+  detenerDescanso();
   if(vivoTimerHandle){ clearInterval(vivoTimerHandle); vivoTimerHandle = null; }
   liberarWakeLock();
   borrarEstadoVivo();
@@ -3028,7 +3168,102 @@ function fechaISOHaceNDias(n){
   return local.toISOString().slice(0,10);
 }
 
-let modoMusculos = 'sesion';       // 'sesion' | 'periodo'
+/*RECUP-INI*/
+// Parte pura (sin DOM ni localStorage) de: recuperación muscular, series por
+// semana y último peso usado. Prueba: node tests/recuperacion.js
+//
+// Modelo de recuperación — deliberadamente simple y explicado en pantalla:
+// cada músculo tarda entre 1,5 y 3,5 días en recuperarse según cuántas series
+// efectivas recibió (series × peso del grupo en ese ejercicio; 12 o más =
+// tope). La fatiga de una sesión arranca proporcional a esas series (6 series
+// efectivas = fatiga completa) y baja en línea recta hasta cero en el tiempo
+// de recuperación. Si hubo varias sesiones, las fatigas se suman (tope 1).
+// No mide recuperación real (sueño, estrés, edad): es una guía.
+const REC_DIAS_MIN = 1.5, REC_DIAS_MAX = 3.5, REC_SERIES_TOPE = 12, REC_SERIES_FATIGA_TOTAL = 6;
+const REC_UMBRAL_RECUPERADO = 0.15;
+const SEMANA_SERIES_MIN = 10, SEMANA_SERIES_MAX = 20;
+
+function diasEntreISO(desdeISO, hastaISO){
+  const a = new Date(desdeISO + 'T12:00:00'), b = new Date(hastaISO + 'T12:00:00');
+  return Math.round((b - a) / 86400000);
+}
+
+function diasRecuperacionPara(seriesEf){
+  const t = Math.min(Math.max(seriesEf, 0), REC_SERIES_TOPE) / REC_SERIES_TOPE;
+  return REC_DIAS_MIN + t * (REC_DIAS_MAX - REC_DIAS_MIN);
+}
+
+// eventos: [{fecha:'AAAA-MM-DD', aportes:{grupo: seriesEfectivas}}]
+// devuelve {grupo: {fatiga 0-1, ultimoISO, diasDesde, diasParaRecuperar}}
+function calcularFatigaMuscular(eventos, hoyISOStr){
+  const res = {};
+  (eventos || []).forEach(ev => {
+    const dias = diasEntreISO(ev.fecha, hoyISOStr);
+    if(!(dias >= 0)) return; // fecha futura o inválida
+    Object.keys(ev.aportes || {}).forEach(g => {
+      const e = ev.aportes[g];
+      if(!(e > 0)) return;
+      const rec = diasRecuperacionPara(e);
+      const amplitud = Math.min(1, e / REC_SERIES_FATIGA_TOTAL);
+      const f = amplitud * Math.max(0, 1 - dias / rec);
+      const r = res[g] || (res[g] = { fatiga: 0, ultimoISO: null, diasDesde: null, diasParaRecuperar: 0 });
+      r.fatiga += f;
+      if(!r.ultimoISO || ev.fecha > r.ultimoISO){ r.ultimoISO = ev.fecha; r.diasDesde = dias; }
+      if(amplitud > REC_UMBRAL_RECUPERADO){
+        const diaListo = rec * (1 - REC_UMBRAL_RECUPERADO / amplitud);
+        r.diasParaRecuperar = Math.max(r.diasParaRecuperar, diaListo - dias);
+      }
+    });
+  });
+  Object.keys(res).forEach(g => {
+    res[g].fatiga = Math.min(1, res[g].fatiga);
+    res[g].diasParaRecuperar = res[g].fatiga < REC_UMBRAL_RECUPERADO ? 0 : Math.max(0, res[g].diasParaRecuperar);
+  });
+  return res;
+}
+
+// Series efectivas por grupo en los últimos `dias` días (incluye hoy).
+function seriesPorGrupoEnVentana(eventos, hoyISOStr, dias){
+  const tot = {};
+  (eventos || []).forEach(ev => {
+    const d = diasEntreISO(ev.fecha, hoyISOStr);
+    if(!(d >= 0 && d < dias)) return;
+    Object.keys(ev.aportes || {}).forEach(g => { if(ev.aportes[g] > 0) tot[g] = (tot[g] || 0) + ev.aportes[g]; });
+  });
+  return tot;
+}
+
+function zonaSeriesSemana(n){
+  return n < SEMANA_SERIES_MIN ? 'bajo' : (n <= SEMANA_SERIES_MAX ? 'ideal' : 'alto');
+}
+
+// Pesos de la sesión más reciente que tuvo ese ejercicio con carga en kg.
+// Devuelve {fecha, valores:[kg|null por serie]} o null.
+function ultimosValoresDeEjercicio(sesiones, nombre, normalizar){
+  const clave = normalizar(nombre || '');
+  if(!clave) return null;
+  const ordenadas = (sesiones || []).slice().sort((a, b) =>
+    String(b.fecha || '').localeCompare(String(a.fecha || '')) || String(b.id || '').localeCompare(String(a.id || '')));
+  for(const s of ordenadas){
+    for(const ej of (s.ejercicios || [])){
+      if(normalizar(ej.nombre || '') !== clave || ej.carga !== 'peso') continue;
+      const valores = (ej.series || []).map(x => (x && x.valor !== null && x.valor !== undefined && x.valor !== '' && Number(x.valor) > 0) ? Number(x.valor) : null);
+      if(valores.some(v => v !== null)) return { fecha: s.fecha, valores };
+    }
+  }
+  return null;
+}
+
+// Peso sugerido para la serie `idx`: el de esa serie la última vez, o el
+// último que se usó si ahora hay más series que antes.
+function pesoSugeridoParaSerie(valores, idx){
+  if(valores[idx] !== null && valores[idx] !== undefined) return valores[idx];
+  for(let i = Math.min(idx, valores.length - 1); i >= 0; i--) if(valores[i] !== null && valores[i] !== undefined) return valores[i];
+  return null;
+}
+/*RECUP-FIN*/
+
+let modoMusculos = 'sesion';       // 'sesion' | 'periodo' | 'recup'
 let periodoMusculosDias = 30;      // 7 | 30 | 90 | null (null = todo)
 let incluirOtrasDisciplinas = false; // solo aplica en modo 'periodo'
 
@@ -3131,6 +3366,7 @@ function mostrarSubModoMusculos(modo){
   modoMusculos = modo;
   document.getElementById('btnModoMusculosSesion').classList.toggle('on', modo==='sesion');
   document.getElementById('btnModoMusculosPeriodo').classList.toggle('on', modo==='periodo');
+  document.getElementById('btnModoMusculosRecup').classList.toggle('on', modo==='recup');
   renderMusculos();
 }
 
@@ -3153,16 +3389,21 @@ function renderMusculos(){
       </select>`;
     }
   } else {
-    const opciones = [[7,'7 días'],[30,'30 días'],[90,'90 días'],[null,'Todo']];
-    cont.innerHTML = `<div class="toggle-modo">
-      ${opciones.map(([dias,etiqueta]) => `<button class="${periodoMusculosDias===dias?'on':''}" onclick="cambiarPeriodoMusculos(${dias})">${etiqueta}</button>`).join('')}
-    </div>
-    <label class="item-vivo" style="padding-left:2px;">
+    const checkOtras = `<label class="item-vivo" style="padding-left:2px;">
       <input type="checkbox" ${incluirOtrasDisciplinas ? 'checked' : ''} onchange="alternarOtrasDisciplinas(this.checked)">
       <span style="flex:1; font-size:13px;">Incluir Correr / Bici / Kayak (perfil aproximado por disciplina)</span>
     </label>`;
+    if(modoMusculos === 'recup'){
+      cont.innerHTML = `<div class="tss-nota" style="margin:2px 0 4px;">Cuanto más rojo, más fatigado está ese músculo hoy. Se recupera en 1,5 a 3,5 días según cuántas series recibió. Es una guía simple: no mide tu sueño ni tu estrés real.</div>${checkOtras}`;
+    } else {
+      const opciones = [[7,'7 días'],[30,'30 días'],[90,'90 días'],[null,'Todo']];
+      cont.innerHTML = `<div class="toggle-modo">
+        ${opciones.map(([dias,etiqueta]) => `<button class="${periodoMusculosDias===dias?'on':''}" onclick="cambiarPeriodoMusculos(${dias})">${etiqueta}</button>`).join('')}
+      </div>${checkOtras}`;
+    }
   }
   renderDiagramaMusculos();
+  renderSeriesSemana();
   actualizarDatalistEjerciciosAjustar();
   renderListaAjustesGuardados();
 }
@@ -3373,9 +3614,10 @@ function manejarClickMusculo(idMusculo){
   }
 }
 
-function construirBodyStateMusculos(totales, mapaRegiones){
+function construirBodyStateMusculos(totales, mapaRegiones, maximoFijo){
   const valores = Object.values(totales);
-  const max = valores.length ? Math.max(...valores) : 0;
+  // maximoFijo: escala absoluta (p. ej. 1 = fatiga completa); sin él, relativa al grupo más trabajado
+  const max = maximoFijo || (valores.length ? Math.max(...valores) : 0);
   const bodyState = {};
   Object.keys(mapaRegiones).forEach(grupo => {
     const intensidadRelativa = max > 0 ? (totales[grupo]||0)/max : 0;
@@ -3389,7 +3631,97 @@ function construirBodyStateMusculos(totales, mapaRegiones){
   return bodyState;
 }
 
+// Eventos {fecha, aportes} para el modelo de recuperación y las series por
+// semana: una entrada por sesión de Fuerza, y (opcional) una por cada salida
+// de Correr/Bici/Kayak del registro compartido, repartida con su perfil fijo.
+function construirEventosFuerza(){
+  return leerSesiones().filter(s => s && s.fecha).map(s => ({ fecha: s.fecha, aportes: calcularVolumenMuscular(s.ejercicios) }));
+}
+function construirEventosOtrasDisciplinas(){
+  const eventos = [];
+  leerRegistroForma().forEach(e => {
+    const perfil = PERFILES_DISCIPLINA[(e.deporte || '').toLowerCase()];
+    if(!perfil || !e.fecha) return;
+    const unidad = (e.tss || 0) / 10;
+    const aportes = {};
+    Object.keys(perfil).forEach(g => { aportes[g] = perfil[g] * unidad; });
+    eventos.push({ fecha: e.fecha, aportes });
+  });
+  return eventos;
+}
+
+function textoDiasParaRecuperar(d){
+  if(d < 1) return 'listo en menos de 1 día';
+  const n = Math.round(d);
+  return `listo en ~${n} día${n === 1 ? '' : 's'}`;
+}
+function textoDiasDesde(d){
+  return d === 0 ? 'hoy' : (d === 1 ? 'ayer' : `hace ${d} días`);
+}
+
+function renderRecuperacionMusculos(){
+  const hoy = hoyISO();
+  let eventos = construirEventosFuerza();
+  if(incluirOtrasDisciplinas) eventos = eventos.concat(construirEventosOtrasDisciplinas());
+  const fatiga = calcularFatigaMuscular(eventos, hoy);
+
+  const totalesF = {};
+  Object.keys(fatiga).forEach(g => { totalesF[g] = fatiga[g].fatiga; });
+  const bodyState = construirBodyStateMusculos(totalesF, REGIONES_BODYMUSCLES, 1);
+  if(chartCuerpoFrente) chartCuerpoFrente.update({ bodyState });
+  if(chartCuerpoEspalda) chartCuerpoEspalda.update({ bodyState });
+
+  // al tocar un músculo: ejercicios de las sesiones de Fuerza de los últimos 4 días
+  const desde = fechaISOHaceNDias(4);
+  ultimoEjerciciosPorGrupo = construirEjerciciosPorGrupo(leerSesiones().filter(s => s.fecha >= desde).flatMap(s => s.ejercicios || []));
+  const infoCont = document.getElementById('infoMusculoTocado');
+  if(infoCont) infoCont.textContent = '👆 Tocá un músculo para ver qué ejercicios de los últimos 4 días lo trabajaron.';
+
+  const cont = document.getElementById('musculosLeyenda');
+  const cansados = Object.keys(fatiga).filter(g => fatiga[g].fatiga >= REC_UMBRAL_RECUPERADO).sort((x, y) => fatiga[y].fatiga - fatiga[x].fatiga);
+  const listos = Object.keys(NOMBRES_GRUPOS).filter(g => !cansados.includes(g));
+  let html = cansados.map(g => {
+    const r = fatiga[g];
+    const pct = Math.round(r.fatiga * 100);
+    return `<div class="musculo-fila">
+      <span class="musculo-nombre">${NOMBRES_GRUPOS[g] || g}</span>
+      <div class="musculo-detalle">
+        <div class="musculo-barra-fondo"><div class="musculo-barra" style="width:${pct}%; background:${colorParaIntensidad(r.fatiga)}"></div></div>
+        <div class="musculo-sub">Último trabajo ${textoDiasDesde(r.diasDesde)} · ${textoDiasParaRecuperar(r.diasParaRecuperar)}</div>
+      </div>
+      <span class="musculo-pct">${pct}%</span>
+    </div>`;
+  }).join('');
+  if(cansados.length === 0) html = '<div class="vacio">Ningún músculo está fatigado hoy.</div>';
+  html += `<div class="recup-listos">✅ <b>Listos para entrenar:</b> ${listos.map(g => NOMBRES_GRUPOS[g] || g).join(', ') || '—'}</div>`;
+  cont.innerHTML = html;
+}
+
+function renderSeriesSemana(){
+  const cont = document.getElementById('seriesSemana');
+  if(!cont) return;
+  const tot = seriesPorGrupoEnVentana(construirEventosFuerza(), hoyISO(), 7);
+  const colores = { bajo: 'var(--acento2)', ideal: 'var(--ok)', alto: 'var(--mal)' };
+  const etiquetas = { bajo: 'por debajo de 10', ideal: 'dentro de 10–20', alto: 'más de 20' };
+  const grupos = Object.keys(NOMBRES_GRUPOS).sort((x, y) => (tot[y] || 0) - (tot[x] || 0));
+  if(!grupos.some(g => tot[g] > 0)){
+    cont.innerHTML = '<div class="vacio">Sin series de Fuerza en los últimos 7 días.</div>';
+    return;
+  }
+  cont.innerHTML = grupos.map(g => {
+    const n = tot[g] || 0;
+    const zona = zonaSeriesSemana(n);
+    const ancho = Math.min(100, Math.round(n / SEMANA_SERIES_MAX * 100));
+    return `<div class="musculo-fila" title="${etiquetas[zona]}">
+      <span class="musculo-nombre">${NOMBRES_GRUPOS[g]}</span>
+      <div class="musculo-barra-fondo"><div class="musculo-barra" style="width:${ancho}%; background:${colores[zona]}"></div></div>
+      <span class="musculo-pct" style="width:40px;">${(Math.round(n * 10) / 10).toString().replace('.', ',')}</span>
+    </div>`;
+  }).join('');
+}
+
 function renderDiagramaMusculos(){
+  if(modoMusculos === 'recup'){ renderRecuperacionMusculos(); return; }
   const ejerciciosVista = obtenerEjerciciosParaVista();
   let totales = calcularVolumenMuscular(ejerciciosVista);
 
