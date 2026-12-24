@@ -164,6 +164,7 @@
   .diagramas-etiquetas span{width:48%; max-width:185px; text-align:center;}
   .info-musculo{margin-top:12px; padding:10px 12px; background:var(--card2); border:1px solid var(--borde);
     border-radius:10px; font-size:12.5px; line-height:1.5;}
+.subtitulo-hist{font-size:.95rem;margin:14px 0 6px;color:var(--texto-suave,#8a9bab)}
 </style>
 </head>
 <body>
@@ -245,6 +246,7 @@
   </section>
 
   <section id="tab-historial">
+    <div id="listaGarminFuerza"></div>
     <div id="listaHistorial"></div>
   </section>
 
@@ -3839,7 +3841,87 @@ function guardarSesion(){
 }
 
 /* ============ Historial ============ */
+/*GARMINF-INI*/
+// Sesiones de fuerza que se importaron del reloj en Mi plan (entrada `garmin_<id>` con deporte 'fuerza' en
+// entrenamiento_forma_registro). Las series viven en el detalle de Mi plan (IndexedDB `miplan_actividades`); acá solo se leen.
+// Se esconde la que ya está registrada en Fuerza el mismo día con duración parecida (±3 min), para no mostrar dos veces lo mismo.
+function entradasGarminFuerza(registro, sesionesFuerza){
+  const out = [];
+  (Array.isArray(registro) ? registro : []).forEach(e => {
+    if(!e || e.deporte !== 'fuerza' || typeof e.id !== 'string' || e.id.indexOf('garmin_') !== 0 || !e.fecha) return;
+    const min = e.duracionSeg ? e.duracionSeg / 60 : null;
+    const repetida = (sesionesFuerza || []).some(x => x && x.fecha === e.fecha && min != null && Math.abs((Number(x.duracionMin) || 0) - min) <= 3);
+    if(!repetida) out.push(e);
+  });
+  return out.sort((a,b) => b.fecha.localeCompare(a.fecha) || (b.inicioMs || 0) - (a.inicioMs || 0));
+}
+// "8 × 40 kg" / "6 reps (peso corporal)" / "40 s"
+function textoSerieGarmin(x){
+  if(!x) return '';
+  const kg = x.kg ? String(x.kg).replace('.', ',') + ' kg' : '';
+  if(x.reps != null) return kg ? x.reps + ' × ' + kg : x.reps + ' reps (peso corporal)';
+  return x.durSeg != null ? Math.round(x.durSeg) + ' s' + (kg ? ' · ' + kg : '') : '–';
+}
+/*GARMINF-FIN*/
+
+// Lee (sin crear nunca la base) el detalle que guardó Mi plan para una actividad importada.
+function leerDetalleGarminMiPlan(id){
+  return new Promise(resolve => {
+    try{
+      if(!window.indexedDB) return resolve(null);
+      let existe = true;
+      const rq = indexedDB.open('miplan_actividades');
+      rq.onupgradeneeded = () => { existe = false; try{ rq.transaction.abort(); }catch(e){} };
+      rq.onerror = () => resolve(null);
+      rq.onsuccess = () => {
+        const db = rq.result;
+        try{
+          if(!existe || !db.objectStoreNames.contains('actividades')){ db.close(); return resolve(null); }
+          const g = db.transaction('actividades','readonly').objectStore('actividades').get(id);
+          g.onsuccess = () => { db.close(); resolve(g.result || null); };
+          g.onerror = () => { db.close(); resolve(null); };
+        }catch(e){ try{ db.close(); }catch(_){} resolve(null); }
+      };
+    }catch(e){ resolve(null); }
+  });
+}
+let garminFuerzaAbierto = {};
+function alternarGarminFuerza(id){
+  garminFuerzaAbierto[id] = !garminFuerzaAbierto[id];
+  renderGarminFuerza();
+}
+async function renderGarminFuerza(){
+  const cont = document.getElementById('listaGarminFuerza');
+  if(!cont) return;
+  let registro = [];
+  try{ registro = JSON.parse(localStorage.getItem('entrenamiento_forma_registro') || '[]'); }catch(e){ registro = []; }
+  const entradas = entradasGarminFuerza(registro, leerSesiones());
+  if(!entradas.length){ cont.innerHTML = ''; return; }
+  const abiertas = entradas.filter(e => garminFuerzaAbierto[e.id]);
+  const detalles = {};
+  for(const e of abiertas) detalles[e.id] = await leerDetalleGarminMiPlan(e.id);
+  cont.innerHTML = '<h3 class="subtitulo-hist">⌚ Importadas del reloj (desde Mi plan)</h3>' + entradas.map(e => {
+    const abierta = !!garminFuerzaAbierto[e.id];
+    const min = e.duracionSeg ? Math.round(e.duracionSeg / 60) : null;
+    const meta = [min != null ? min + ' min' : '', e.pulso ? '💓 ' + e.pulso + ' lpm' + (e.pulsoMax ? ' (máx ' + e.pulsoMax + ')' : '') : '', e.tss != null ? 'TSS ' + Number(e.tss).toFixed(0) : ''].filter(Boolean).join(' · ');
+    let cuerpo = '';
+    if(abierta){
+      const d = detalles[e.id], sr = d && d.series;
+      if(!d) cuerpo = '<p class="hint">No encuentro el detalle en este teléfono. En Mi plan → Datos, importá de nuevo el archivo .fit de esta sesión.</p>';
+      else if(!sr || !sr.ejercicios || !sr.ejercicios.length) cuerpo = '<p class="hint">Esta actividad se importó sin series. Si ya la tenías cargada antes del 24-dic, importá de nuevo el .fit en Mi plan → Datos (no se duplica).</p>';
+      else cuerpo = '<p class="hint" style="margin:6px 0">' + sr.totalSeries + ' series · ' + sr.totalReps + ' reps' + (sr.volumenKg ? ' · ' + sr.volumenKg + ' kg movidos' : '') + (sr.descansoPromSeg ? ' · descanso medio ' + sr.descansoPromSeg + ' s' : '') + '</p>' +
+        sr.ejercicios.map(x => '<div style="margin-top:6px"><b>' + escapeHtml(x.nombre) + '</b> (Garmin)<div class="hint">' + x.series.map(textoSerieGarmin).map(escapeHtml).join(' · ') + '</div></div>').join('') +
+        '<p class="hint" style="margin-top:8px">El reloj guarda la categoría del ejercicio, no su nombre exacto: si hiciste uno parecido, puede haberlo confundido.</p>';
+    }
+    return '<div class="card sesion-card" onclick="alternarGarminFuerza(\'' + e.id + '\')">' +
+      '<div class="sesion-cab"><div class="sesion-fecha">' + formatearFecha(e.fecha) + '</div><div class="sesion-tss">⌚ Garmin</div></div>' +
+      '<div class="sesion-meta">' + escapeHtml(meta) + '</div>' +
+      '<div class="sesion-ejercicios">' + (abierta ? '▲ Ocultar series' : '▼ Ver series') + '</div>' + cuerpo + '</div>';
+  }).join('');
+}
+
 function renderHistorial(){
+  renderGarminFuerza();
   const cont = document.getElementById('listaHistorial');
   const lista = leerSesiones().slice().sort((a,b) => b.fecha.localeCompare(a.fecha) || b.id.localeCompare(a.id));
 
