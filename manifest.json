@@ -1,0 +1,19 @@
+{
+  "name": "Fuerza",
+  "short_name": "Fuerza",
+  "description": "Registro de sesiones de entrenamiento de fuerza — carga estimada (sRPE)",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0c1015",
+  "theme_color": "#0c1015",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

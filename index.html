@@ -138,6 +138,12 @@
   .item-vivo{display:flex; align-items:center; gap:10px; padding:11px 4px; border-bottom:1px solid var(--borde);
     font-size:14.5px; cursor:pointer;}
   .item-vivo:last-child{border-bottom:none;}
+  .vivo-wrap{border-bottom:1px solid var(--borde);}
+  .vivo-wrap .item-vivo{border-bottom:none; padding-bottom:4px;}
+  .vivo-datos{display:flex; gap:8px; align-items:center; padding:0 4px 10px 35px; flex-wrap:wrap;}
+  .vivo-datos label{display:flex; align-items:center; gap:4px; font-size:.78rem; color:var(--texto-sec);}
+  .vivo-datos input{width:68px; padding:7px 6px; font-size:.95rem; text-align:center;}
+  .vivo-datos input.sugerido{font-style:italic; color:var(--texto-sec);}
   .item-vivo.hecho{color:var(--texto-sec); text-decoration:line-through;}
   .item-vivo input[type=checkbox]{width:21px; height:21px; accent-color:var(--acento); margin:0; flex-shrink:0;}
   .musculo-fila{display:flex; align-items:center; gap:8px; margin-bottom:9px; font-size:12.5px;}
@@ -165,6 +171,7 @@
   .info-musculo{margin-top:12px; padding:10px 12px; background:var(--card2); border:1px solid var(--borde);
     border-radius:10px; font-size:12.5px; line-height:1.5;}
 .subtitulo-hist{font-size:.95rem;margin:14px 0 6px;color:var(--texto-suave,#8a9bab)}
+.alerta-progresion{background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.35);border-radius:10px;padding:10px;margin:10px 0;font-size:.9rem;}
 </style>
 </head>
 <body>
@@ -246,6 +253,12 @@
   </section>
 
   <section id="tab-historial">
+    <details class="card" id="cardProgreso" ontoggle="if(this.open) renderProgresoEjercicio()">
+      <summary style="cursor:pointer;font-weight:700;">📈 Progreso por ejercicio</summary>
+      <input type="text" id="inProgresoEjercicio" list="datalistProgreso" placeholder="Elegí o escribí un ejercicio..." oninput="renderProgresoEjercicio()" style="margin-top:10px;">
+      <datalist id="datalistProgreso"></datalist>
+      <div id="progresoEjercicio"></div>
+    </details>
     <div id="listaGarminFuerza"></div>
     <div id="listaHistorial"></div>
   </section>
@@ -313,6 +326,12 @@
           <button id="btnModoMusculosRecup" onclick="mostrarSubModoMusculos('recup')">Recuperación</button>
         </div>
       </div>
+      <div class="modos-fila" style="margin:6px 0 2px;">
+        <div class="toggle-modo">
+          <button id="btnDetalleBasico" class="on" onclick="cambiarDetalleMusculos(false)">Grupos básicos</button>
+          <button id="btnDetalleFino" onclick="cambiarDetalleMusculos(true)">Detalle fino</button>
+        </div>
+      </div>
       <div id="musculosSelector"></div>
     </div>
 
@@ -339,6 +358,18 @@
       <div class="tss-nota">
         Series efectivas de los últimos 7 días (hoy incluido): cada serie suma el peso del grupo en ese ejercicio (1 = músculo principal, 0,5 = secundario). La franja 10–20 es una referencia general para ganar músculo; para mantener alcanza con menos. No es una prescripción.
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Equilibrio de la semana</h2>
+      <div id="equilibrioSemana"></div>
+      <div class="tss-nota">Compara las series efectivas de los últimos 7 días: empuje (pecho, hombros, tríceps) contra tirón (espalda, trapecios, bíceps), y cadena anterior (cuádriceps, abdominales) contra posterior (isquios, glúteos, lumbares, gemelos). Entre 40 y 60 % de cada lado se considera equilibrado; es una referencia general, no una regla.</div>
+    </div>
+
+    <div class="card">
+      <h2>Esta semana contra la anterior</h2>
+      <div id="comparacionSemanas"></div>
+      <div class="tss-nota">Series efectivas de los últimos 7 días contra los 7 anteriores.</div>
     </div>
 
     <div class="card">
@@ -658,6 +689,7 @@ function leerSesiones(){
 }
 
 function guardarSesiones(lista){
+  publicarResumenSemanal(lista);
   if(bigEnBase){
     const t = JSON.stringify(lista);
     bigCacheTxt = t;
@@ -2484,7 +2516,34 @@ function armarItemsParaRutina(rutina){
       items.push({ ronda, nombre: e.nombre, tipo: e.tipo, carga: e.carga, objetivo, hecho: false });
     });
   }
+  precargarDatosVivos(items);
   return items;
+}
+
+// Cada ejercicio del modo en vivo lleva sus reps (o segundos) y su peso (o RPE), para guardarlos
+// al terminar. Arrancan con lo programado en la rutina y con el peso de la última vez; se corrigen
+// con los campos de abajo de cada ejercicio. `reps`/`kg` en null = sin dato.
+function precargarDatosVivos(items){
+  const sesiones = leerSesiones();
+  const cache = {};
+  items.forEach(it => {
+    it.reps = (it.objetivo !== null && it.objetivo !== undefined && Number(it.objetivo) > 0) ? Number(it.objetivo) : null;
+    it.kg = null;
+    if(it.carga !== 'peso') return;
+    if(!(it.nombre in cache)) cache[it.nombre] = ultimosValoresDeEjercicio(sesiones, it.nombre, normalizarTexto);
+    const ult = cache[it.nombre];
+    if(!ult) return;
+    const kg = pesoSugeridoParaSerie(ult.valores, (it.ronda || 1) - 1);
+    if(kg !== null){ it.kg = kg; it.kgSug = true; }
+  });
+}
+function setDatoVivo(idx, campo, valor){
+  const it = vivoItems[idx];
+  if(!it || (campo !== 'reps' && campo !== 'kg')) return;
+  const n = valor === '' ? null : Number(String(valor).replace(',', '.'));
+  it[campo] = (n !== null && Number.isFinite(n) && n >= 0) ? n : null;
+  if(campo === 'kg') delete it.kgSug;
+  guardarEstadoVivo();
 }
 
 function iniciarSesionEnVivo(rutinaId){
@@ -2687,10 +2746,16 @@ function renderVivoLista(){
     <div class="ronda-grupo">
       ${hayVariasRondas ? `<div class="ronda-titulo">Ronda ${rn}</div>` : ''}
       ${porRonda[rn].map(it => `
+        <div class="vivo-wrap">
         <label class="item-vivo ${it.hecho ? 'hecho' : ''}">
           <input type="checkbox" ${it.hecho ? 'checked' : ''} onchange="toggleItemVivo(${it.idx})">
           <span>${it.tipo === 'tiempo' ? '⏱️' : '🔢'} ${escapeHtml(it.nombre)}${it.objetivo ? ` — <b>${it.objetivo}${it.tipo === 'tiempo' ? ' seg' : ' reps'}</b>` : ''}</span>
         </label>
+        <div class="vivo-datos">
+          <label>${it.tipo === 'tiempo' ? 'seg' : 'reps'} <input type="number" inputmode="numeric" min="0" step="1" value="${it.reps ?? ''}" onchange="setDatoVivo(${it.idx},'reps',this.value)"></label>
+          <label>${it.carga === 'peso' ? 'kg' : 'RPE'} <input type="number" inputmode="decimal" min="0" ${it.carga === 'peso' ? 'step="0.5"' : 'max="10" step="1"'} value="${it.kg ?? ''}" ${it.kgSug ? 'class="sugerido"' : ''} onchange="setDatoVivo(${it.idx},'kg',this.value)"></label>
+        </div>
+        </div>
       `).join('')}
     </div>
   `).join('');
@@ -2825,14 +2890,14 @@ function finalizarSesionEnVivo(){
   liberarWakeLock();
 
   // Un ejercicio por nombre+tipo+carga, con una serie por cada ronda tildada.
-  // Reps/peso quedan en 0/sin dato — el checklist no los captura — para que
-  // Hugo los complete después desde Historial → ✏️ Editar.
+  // Reps (o segundos) y peso (o RPE) salen de los campos de cada ejercicio, que arrancan con lo programado
+  // y con el peso de la última vez; si quedaron vacíos, 0 / sin dato y se completan desde Historial → ✏️ Editar.
   const porClave = {};
   vivoItems.forEach(it => {
     if(!it.hecho) return;
     const clave = it.nombre + '||' + it.tipo + '||' + it.carga;
     if(!porClave[clave]) porClave[clave] = { nombre: it.nombre, tipo: it.tipo, carga: it.carga, series: [] };
-    porClave[clave].series.push({ cantidad: 0, valor: null });
+    porClave[clave].series.push({ cantidad: it.reps != null ? it.reps : 0, valor: it.kg != null ? it.kg : null });
   });
   const ejerciciosGuardados = Object.values(porClave);
   const rutinaOrigenId = vivoRutinaId; // guardar antes de limpiar el estado en vivo, para cumplimiento de Planes
@@ -2888,7 +2953,7 @@ function finalizarSesionEnVivo(){
   const avisoCalorias = calorias !== null
     ? ` · ${calorias} kcal`
     : (pulsoPromedio ? ' · faltan edad/peso/sexo en tu perfil para calcular calorías' : '');
-  mostrarToast(`✅ Guardada (${minutos} min · ${minutosTrabajo}' trabajo / ${minutosPausa}' pausa, RPE ${rpeSesion}${avisoCalorias}) — completá reps y peso en ✏️ Editar`);
+  mostrarToast(`✅ Guardada (${minutos} min · ${minutosTrabajo}' trabajo / ${minutosPausa}' pausa, RPE ${rpeSesion}${avisoCalorias}) — revisá reps y peso en ✏️ Editar si hace falta`);
 }
 
 function descartarSesionEnVivo(){
@@ -3142,7 +3207,7 @@ function nombresEjerciciosConocidos(){
 function calcularVolumenMuscular(listaEjercicios){
   const totales = {};
   (listaEjercicios||[]).forEach(ej => {
-    const grupos = obtenerGruposDeEjercicio(ej.nombre);
+    const grupos = gruposActualesDeEjercicio(ej.nombre);
     const numSeries = (ej.series||[]).length || 0;
     if(numSeries === 0) return;
     Object.keys(grupos).forEach(g => {
@@ -3265,6 +3330,268 @@ function pesoSugeridoParaSerie(valores, idx){
 }
 /*RECUP-FIN*/
 
+/*MUSC2-INI*/
+// Parte pura (sin DOM ni localStorage) de: detalle fino de músculos, equilibrio, comparación semanal y
+// ajuste de la fatiga por el salto. Prueba: node tests/musculos2.js
+//
+// Detalle fino: reparte hombros, pecho y abdominales en sus partes según el nombre del ejercicio, y suma
+// tibial y aductores (y el deltoides posterior en remos) como ayudas chicas. Es una estimación por
+// palabras clave, igual que el modo básico; si no hay palabra que lo defina, se reparte por defecto.
+const FINO_NOMBRES = {
+  deltoides_ant:'Deltoides anterior', deltoides_lat:'Deltoides lateral', deltoides_post:'Deltoides posterior',
+  pecho_sup:'Pecho superior', pecho_inf:'Pecho inferior', oblicuos:'Oblicuos', tibial:'Tibial anterior', aductores:'Aductores',
+};
+const FINO_DE = {
+  hombros:['deltoides_ant','deltoides_lat','deltoides_post'],
+  pecho:['pecho_sup','pecho_inf'],
+  abdominales:['abdominales','oblicuos'],
+};
+function repartoFino(grupo, nombre, normalizar){
+  const t = normalizar(nombre || '');
+  const tiene = (...p) => p.some(x => t.includes(x));
+  if(grupo === 'hombros'){
+    if(tiene('elevacion lateral','lateral raise')) return {deltoides_lat:1};
+    if(tiene('elevacion frontal','front raise')) return {deltoides_ant:1};
+    if(tiene('pajaro','posterior','face pull','reverse fly','vuelo')) return {deltoides_post:1};
+    if(tiene('press de hombro','shoulder press','militar','arnold')) return {deltoides_ant:0.5, deltoides_lat:0.5};
+    if(tiene('press de banca','bench','flexion','push up','pushup','fondos','dip')) return {deltoides_ant:1};
+    if(tiene('estabilidad de hombro')) return {deltoides_ant:0.34, deltoides_lat:0.33, deltoides_post:0.33};
+    return {deltoides_ant:0.4, deltoides_lat:0.4, deltoides_post:0.2};
+  }
+  if(grupo === 'pecho'){
+    if(tiene('inclinad','incline')) return {pecho_sup:1};
+    if(tiene('declinad','decline','fondos','dip')) return {pecho_inf:1};
+    return {pecho_sup:0.5, pecho_inf:0.5};
+  }
+  if(grupo === 'abdominales'){
+    if(tiene('oblicu','russian','twist','rotacional','chop','lateral')) return {oblicuos:1};
+    if(tiene('carga','carry')) return {oblicuos:0.5, abdominales:0.5};
+    if(tiene('plancha','plank')) return {abdominales:0.7, oblicuos:0.3};
+    return {abdominales:0.75, oblicuos:0.25};
+  }
+  return null;
+}
+// Ayudas chicas que el modo básico no tiene como grupo propio (solo si el ejercicio no fue ajustado a mano).
+function extrasFinos(nombre, normalizar){
+  const t = normalizar(nombre || '');
+  const tiene = (...p) => p.some(x => t.includes(x));
+  const o = {};
+  if(tiene('tibial','dorsiflexion')) o.tibial = 1;
+  if(tiene('aductor','copenhague','sumo')) o.aductores = 1;
+  else if(tiene('sentadilla','squat','zancada','lunge','estocada','prensa')) o.aductores = 0.3;
+  if(tiene('face pull')) o.deltoides_post = (o.deltoides_post || 0) + 1;
+  else if(tiene('remo','row')) o.deltoides_post = (o.deltoides_post || 0) + 0.5;
+  return o;
+}
+// grupos: {grupoBasico: peso} del ejercicio -> {grupoFino: peso}
+function gruposFinosDe(grupos, nombre, personalizado, normalizar){
+  const out = {};
+  Object.keys(grupos || {}).forEach(g => {
+    const w = grupos[g];
+    const rep = FINO_DE[g] ? repartoFino(g, nombre, normalizar) : null;
+    if(rep) Object.keys(rep).forEach(k => { out[k] = (out[k] || 0) + w * rep[k]; });
+    else out[g] = (out[g] || 0) + w;
+  });
+  if(!personalizado){
+    const ex = extrasFinos(nombre, normalizar);
+    Object.keys(ex).forEach(k => { out[k] = (out[k] || 0) + ex[k]; });
+  }
+  return out;
+}
+// Aportes de otra disciplina (Correr/Bici/Kayak, por grupo básico) al detalle fino, con el reparto por defecto.
+function aFinoDisciplina(aportes, deporte, normalizar){
+  const out = gruposFinosDe(aportes, '', true, normalizar);
+  if(deporte === 'correr'){
+    const base = aportes.gemelos || 0;
+    if(base > 0) out.tibial = (out.tibial || 0) + 0.4 * base;
+  }
+  return out;
+}
+function fechaISOMasDiasPuro(iso, n){
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  const mm = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+  return d.getFullYear() + '-' + mm + '-' + dd;
+}
+
+// Equilibrio de los últimos 7 días con los grupos BÁSICOS: empuje contra tirón y cadena anterior contra posterior.
+const BAL_EMPUJE = ['pecho','hombros','triceps'], BAL_TIRON = ['espalda','trapecios','biceps'];
+const BAL_ANTERIOR = ['cuadriceps','abdominales'], BAL_POSTERIOR = ['isquiotibiales','gluteos','lumbares','gemelos'];
+function equilibrioMuscular(tot){
+  const suma = lista => lista.reduce((a, g) => a + ((tot && tot[g]) || 0), 0);
+  const par = (a, b, minimo) => {
+    const A = suma(a), B = suma(b), T = A + B;
+    if(T < minimo) return null;
+    const pctA = Math.round(A / T * 100);
+    return {a: Math.round(A * 10) / 10, b: Math.round(B * 10) / 10, pctA, pctB: 100 - pctA, estado: pctA > 60 ? 'a' : (pctA < 40 ? 'b' : 'ok')};
+  };
+  return {empujeTiron: par(BAL_EMPUJE, BAL_TIRON, 4), cadena: par(BAL_ANTERIOR, BAL_POSTERIOR, 4)};
+}
+
+// Series efectivas de los últimos 7 días contra los 7 anteriores, por grupo.
+function compararSemanas(eventos, hoyISOStr){
+  const act = seriesPorGrupoEnVentana(eventos, hoyISOStr, 7);
+  const prev = seriesPorGrupoEnVentana(eventos, fechaISOMasDiasPuro(hoyISOStr, -7), 7);
+  const gs = new Set(Object.keys(act).concat(Object.keys(prev)));
+  const out = [];
+  gs.forEach(g => {
+    const a = act[g] || 0, p = prev[g] || 0;
+    if(a <= 0 && p <= 0) return;
+    out.push({grupo: g, actual: Math.round(a * 10) / 10, previa: Math.round(p * 10) / 10, dif: Math.round((a - p) * 10) / 10,
+      pct: p > 0 ? Math.round((a / p - 1) * 100) : null});
+  });
+  return out.sort((x, y) => (y.actual - x.actual) || (y.previa - x.previa));
+}
+
+// Si el salto (CMJ) bajó respecto de su promedio, las piernas que ya venían trabajadas suman fatiga:
+// una caída de 5 % o más agrega 0,15 y de 10 % o más agrega 0,30 (y medio día / un día más para recuperarse).
+const PIERNAS_FATIGA = ['cuadriceps','gluteos','isquiotibiales','gemelos','tibial','aductores'];
+function ajustarFatigaPorSalto(fatiga, comp, hoyISOStr){
+  if(!comp || comp.difPct === undefined || comp.difPct > -5) return {fatiga, ajuste: null};
+  if(!(diasEntreISO(comp.fecha, hoyISOStr) <= 3)) return {fatiga, ajuste: null};
+  const alto = comp.difPct <= -10;
+  const bonus = alto ? 0.3 : 0.15, dias = alto ? 1 : 0.5;
+  const res = {}, afectados = [];
+  Object.keys(fatiga).forEach(g => {
+    const r = fatiga[g];
+    if(PIERNAS_FATIGA.indexOf(g) >= 0 && r.fatiga >= 0.05){
+      afectados.push(g);
+      const f = Math.min(1, r.fatiga + bonus);
+      res[g] = Object.assign({}, r, {fatiga: f, diasParaRecuperar: f < REC_UMBRAL_RECUPERADO ? 0 : r.diasParaRecuperar + dias, porSalto: true});
+    } else res[g] = r;
+  });
+  return {fatiga: res, ajuste: {difPct: comp.difPct, bonus, fecha: comp.fecha, afectados}};
+}
+/*MUSC2-FIN*/
+
+// ---- Detalle de músculos: básico (13 grupos) o fino (deltoides, pecho superior/inferior, oblicuos, tibial, aductores) ----
+const K_MUSCULOS_FINO = 'fuerza_musculos_fino';
+let musculosFino = (() => { try{ return localStorage.getItem(K_MUSCULOS_FINO) === '1'; }catch(e){ return false; } })();
+const NOMBRES_FINOS = (() => {
+  const n = Object.assign({}, NOMBRES_GRUPOS);
+  delete n.hombros; delete n.pecho;
+  return Object.assign(n, FINO_NOMBRES, {abdominales:'Recto abdominal'});
+})();
+const REGIONES_FINAS = (() => {
+  const R = REGIONES_BODYMUSCLES, out = {};
+  Object.keys(R).forEach(g => { if(!FINO_DE[g] && g !== 'gemelos') out[g] = R[g].slice(); });
+  out.deltoides_ant = R.hombros.filter(id => id.indexOf('shoulder-front') === 0);
+  out.deltoides_lat = R.hombros.filter(id => id.indexOf('shoulder-side') === 0);
+  out.deltoides_post = R.hombros.filter(id => id.indexOf('deltoid-rear') === 0);
+  out.pecho_sup = R.pecho.filter(id => id.indexOf('chest-upper') === 0);
+  out.pecho_inf = R.pecho.filter(id => id.indexOf('chest-lower') === 0);
+  out.abdominales = R.abdominales.filter(id => id.indexOf('abs-') === 0);
+  out.oblicuos = R.abdominales.filter(id => id.indexOf('abs-') !== 0);
+  out.gemelos = R.gemelos.filter(id => id.indexOf('tibialis') !== 0);
+  out.tibial = R.gemelos.filter(id => id.indexOf('tibialis') === 0);
+  out.aductores = ['adductors-left','adductors-right'];
+  return out;
+})();
+function nombresActuales(){ return musculosFino ? NOMBRES_FINOS : NOMBRES_GRUPOS; }
+function regionesActuales(){ return musculosFino ? REGIONES_FINAS : REGIONES_BODYMUSCLES; }
+// grupos {grupo: peso} de un ejercicio en el detalle elegido
+function gruposActualesDeEjercicio(nombre){
+  const grupos = obtenerGruposDeEjercicio(nombre);
+  if(!musculosFino) return grupos;
+  const personalizado = !!leerMusculosPersonalizados()[normalizarTexto(nombre)];
+  return gruposFinosDe(grupos, nombre, personalizado, normalizarTexto);
+}
+function cambiarDetalleMusculos(fino){
+  musculosFino = !!fino;
+  try{ localStorage.setItem(K_MUSCULOS_FINO, fino ? '1' : '0'); }catch(e){ console.error('No se pudo guardar el detalle de músculos', e); }
+  renderMusculos();
+}
+
+/*EJER-INI*/
+// Parte pura (sin DOM ni localStorage) del progreso por ejercicio y del resumen semanal. Prueba: node tests/ejercicios.js
+// 1RM estimado con Epley (peso × (1 + reps/30)): solo es confiable hasta unas 12 repeticiones.
+function e1rmEstimado(kg, reps){
+  kg = Number(kg); reps = Number(reps);
+  if(!(kg > 0) || !(reps >= 1) || reps > 12) return null;
+  return reps === 1 ? kg : kg * (1 + reps / 30);
+}
+function redondear(n, d){ const f = Math.pow(10, d); return Math.round(n * f) / f; }
+// Una entrada por sesión que tuvo ese ejercicio con carga en kg y repeticiones, de la más vieja a la más nueva.
+function historialEjercicio(sesiones, nombre, normalizar){
+  const clave = normalizar(nombre || '').trim();
+  if(!clave) return [];
+  const out = [];
+  (sesiones || []).forEach(s => {
+    (s.ejercicios || []).forEach(ej => {
+      if(normalizar(ej.nombre || '').trim() !== clave || ej.carga !== 'peso' || ej.tipo === 'tiempo') return;
+      const series = (ej.series || []).map(x => ({reps: Number(x && x.cantidad), kg: Number(x && x.valor)}))
+        .filter(x => x.reps > 0 && x.kg > 0);
+      if(!series.length) return;
+      let mejor = series[0];
+      series.forEach(x => { if(x.kg > mejor.kg || (x.kg === mejor.kg && x.reps > mejor.reps)) mejor = x; });
+      let e1 = 0;
+      series.forEach(x => { const v = e1rmEstimado(x.kg, x.reps); if(v && v > e1) e1 = v; });
+      out.push({fecha: s.fecha, id: s.id, series, mejorKg: mejor.kg, repsDelMejor: mejor.reps,
+        e1rm: e1 ? redondear(e1, 1) : null, volumenKg: Math.round(series.reduce((a, x) => a + x.kg * x.reps, 0))});
+    });
+  });
+  return out.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.id).localeCompare(String(b.id)));
+}
+// Récords: el primero no cuenta como récord batido (no hay contra qué compararlo). `reciente` = lo logró la última sesión.
+function recordsEjercicio(hist){
+  const mejor = (campo) => {
+    let r = null;
+    hist.forEach((h, i) => { if(h[campo] != null && (r === null || h[campo] > r.valor)) r = {valor: h[campo], fecha: h.fecha, indice: i}; });
+    if(r) r.reciente = hist.length > 1 && r.indice === hist.length - 1;
+    return r;
+  };
+  return {pesoMax: mejor('mejorKg'), e1rm: mejor('e1rm'), volumen: mejor('volumenKg')};
+}
+// Progresión doble, como guía: con todas las series del peso más alto en 12 repeticiones o más, subir el peso;
+// con 8 a 11, sumar repeticiones con el mismo peso; con menos de 8, mantener hasta llegar a 8.
+function sugerirProgresion(hist, hoyISOStr, diasDesde){
+  if(!hist || !hist.length) return null;
+  const u = hist[hist.length - 1];
+  const topKg = u.mejorKg;
+  const enTop = u.series.filter(x => x.kg === topKg);
+  const minReps = Math.min.apply(null, enTop.map(x => x.reps));
+  const maxReps = Math.max.apply(null, enTop.map(x => x.reps));
+  const incremento = topKg < 20 ? 1 : 2.5;
+  const resumen = enTop.length + '×' + (minReps === maxReps ? minReps : minReps + '–' + maxReps) + ' con ' + String(topKg).replace('.', ',') + ' kg';
+  const dias = (hoyISOStr && diasDesde) ? diasDesde(u.fecha, hoyISOStr) : null;
+  let r;
+  if(minReps >= 12) r = {tipo:'subir', kg: redondear(topKg + incremento, 1), reps: 8, texto:'La última vez hiciste ' + resumen + '. Probá con ' + String(redondear(topKg + incremento, 1)).replace('.', ',') + ' kg y apuntá a 8 repeticiones.'};
+  else if(minReps >= 8) r = {tipo:'reps', kg: topKg, reps: minReps + 1, texto:'La última vez hiciste ' + resumen + '. Probá con el mismo peso y apuntá a ' + (minReps + 1) + ' repeticiones en todas las series.'};
+  else r = {tipo:'mantener', kg: topKg, reps: 8, texto:'La última vez hiciste ' + resumen + '. Mantené el peso hasta llegar a 8 repeticiones en todas las series.'};
+  if(dias !== null && dias > 21) r.texto += ' Pasaron ' + dias + ' días: arrancá un poco más liviano y subí en las primeras series.';
+  return r;
+}
+
+// Resumen por semana (domingo a sábado, como Mínimos): para compartirlo con Mi plan.
+function inicioSemanaDomingo(iso){
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() - d.getDay());
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function resumenSemanalFuerza(sesiones, hoyISOStr, semanas){
+  const porSemana = {};
+  (sesiones || []).forEach(s => {
+    if(!s || !s.fecha) return;
+    const k = inicioSemanaDomingo(s.fecha);
+    const r = porSemana[k] || (porSemana[k] = {inicio: k, sesiones: 0, series: 0, reps: 0, minutos: 0, volumenKg: 0, tss: 0});
+    r.sesiones++; r.minutos += Number(s.duracionMin) || 0; r.tss += Number(s.tss) || 0;
+    (s.ejercicios || []).forEach(ej => (ej.series || []).forEach(x => {
+      r.series++;
+      const reps = Number(x && x.cantidad), kg = Number(x && x.valor);
+      if(ej.tipo !== 'tiempo' && reps > 0){ r.reps += reps; if(ej.carga === 'peso' && kg > 0) r.volumenKg += reps * kg; }
+    }));
+  });
+  const limite = semanas ? inicioSemanaDomingo(hoyISOStr) : null;
+  let claves = Object.keys(porSemana).sort();
+  if(semanas){
+    const d = new Date(limite + 'T12:00:00'); d.setDate(d.getDate() - 7 * (semanas - 1));
+    const desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    claves = claves.filter(k => k >= desde);
+  }
+  return claves.map(k => { const r = porSemana[k]; r.minutos = Math.round(r.minutos); r.volumenKg = Math.round(r.volumenKg); r.tss = Math.round(r.tss); return r; });
+}
+/*EJER-FIN*/
+
 let modoMusculos = 'sesion';       // 'sesion' | 'periodo' | 'recup'
 let periodoMusculosDias = 30;      // 7 | 30 | 90 | null (null = todo)
 let incluirOtrasDisciplinas = false; // solo aplica en modo 'periodo'
@@ -3300,9 +3627,10 @@ function calcularVolumenOtrasDisciplinas(desdeISO, hastaISO){
     if(desdeISO && entrada.fecha < desdeISO) return;
     if(hastaISO && entrada.fecha > hastaISO) return;
     const unidad = (entrada.tss || 0) / 10;
-    Object.keys(perfil).forEach(g => {
-      totales[g] = (totales[g] || 0) + perfil[g] * unidad;
-    });
+    const aportes = {};
+    Object.keys(perfil).forEach(g => { aportes[g] = perfil[g] * unidad; });
+    const usar = musculosFino ? aFinoDisciplina(aportes, deporte, normalizarTexto) : aportes;
+    Object.keys(usar).forEach(g => { totales[g] = (totales[g] || 0) + usar[g]; });
   });
   return totales;
 }
@@ -3404,8 +3732,12 @@ function renderMusculos(){
       </div>${checkOtras}`;
     }
   }
+  document.getElementById('btnDetalleBasico').classList.toggle('on', !musculosFino);
+  document.getElementById('btnDetalleFino').classList.toggle('on', musculosFino);
   renderDiagramaMusculos();
   renderSeriesSemana();
+  renderEquilibrioSemana();
+  renderComparacionSemanas();
   actualizarDatalistEjerciciosAjustar();
   renderListaAjustesGuardados();
 }
@@ -3571,8 +3903,9 @@ function inicializarDiagramasMusculos(){
 // Función pura (no toca el DOM) para poder testearla aparte del renderizado real.
 // Mapa inverso: id de región de la librería -> cuál de mis 13 grupos es.
 function grupoDeRegion(idMusculo){
-  for(const grupo in REGIONES_BODYMUSCLES){
-    if(REGIONES_BODYMUSCLES[grupo].includes(idMusculo)) return grupo;
+  const regiones = regionesActuales();
+  for(const grupo in regiones){
+    if(regiones[grupo].includes(idMusculo)) return grupo;
   }
   return null;
 }
@@ -3584,7 +3917,7 @@ function construirEjerciciosPorGrupo(listaEjercicios){
   (listaEjercicios || []).forEach(ej => {
     const numSeries = (ej.series || []).length || 0;
     if(numSeries === 0) return;
-    const grupos = obtenerGruposDeEjercicio(ej.nombre);
+    const grupos = gruposActualesDeEjercicio(ej.nombre);
     Object.keys(grupos).forEach(g => {
       if(!resultado[g]) resultado[g] = [];
       if(!resultado[g].includes(ej.nombre)) resultado[g].push(ej.nombre);
@@ -3603,7 +3936,7 @@ function manejarClickMusculo(idMusculo){
     cont.textContent = '👆 Tocá un músculo para ver qué ejercicios lo trabajaron en esta vista.';
     return;
   }
-  const nombreGrupo = NOMBRES_GRUPOS[grupo] || grupo;
+  const nombreGrupo = nombresActuales()[grupo] || grupo;
   const ejerciciosDeEsteGrupo = ultimoEjerciciosPorGrupo[grupo] || [];
   const notaOtrasDisciplinas = (modoMusculos === 'periodo' && incluirOtrasDisciplinas
     && Object.keys(PERFILES_DISCIPLINA).some(d => PERFILES_DISCIPLINA[d][grupo] !== undefined))
@@ -3639,14 +3972,21 @@ function construirBodyStateMusculos(totales, mapaRegiones, maximoFijo){
 function construirEventosFuerza(){
   return leerSesiones().filter(s => s && s.fecha).map(s => ({ fecha: s.fecha, aportes: calcularVolumenMuscular(s.ejercicios) }));
 }
+// Igual que construirEventosFuerza pero siempre con los 13 grupos básicos (para el equilibrio de la semana).
+function construirEventosFuerzaBasico(){
+  const previo = musculosFino;
+  musculosFino = false;
+  try{ return construirEventosFuerza(); } finally { musculosFino = previo; }
+}
 function construirEventosOtrasDisciplinas(){
   const eventos = [];
   leerRegistroForma().forEach(e => {
     const perfil = PERFILES_DISCIPLINA[(e.deporte || '').toLowerCase()];
     if(!perfil || !e.fecha) return;
     const unidad = (e.tss || 0) / 10;
-    const aportes = {};
-    Object.keys(perfil).forEach(g => { aportes[g] = perfil[g] * unidad; });
+    const base = {};
+    Object.keys(perfil).forEach(g => { base[g] = perfil[g] * unidad; });
+    const aportes = musculosFino ? aFinoDisciplina(base, (e.deporte || '').toLowerCase(), normalizarTexto) : base;
     eventos.push({ fecha: e.fecha, aportes });
   });
   return eventos;
@@ -3661,15 +4001,53 @@ function textoDiasDesde(d){
   return d === 0 ? 'hoy' : (d === 1 ? 'ayer' : `hace ${d} días`);
 }
 
+function renderEquilibrioSemana(){
+  const cont = document.getElementById('equilibrioSemana');
+  if(!cont) return;
+  // siempre con los grupos básicos, así el detalle fino no cambia las cuentas
+  const eventos = construirEventosFuerzaBasico();
+  const eq = equilibrioMuscular(seriesPorGrupoEnVentana(eventos, hoyISO(), 7));
+  const fila = (titulo, d, nomA, nomB, consejoA, consejoB) => {
+    if(!d) return `<div class="musculo-fila"><span class="musculo-nombre" style="width:auto;flex:1">${titulo}</span><span class="musculo-sub">Pocas series esta semana para comparar.</span></div>`;
+    const color = d.estado === 'ok' ? 'var(--ok)' : 'var(--acento2)';
+    const msg = d.estado === 'ok' ? '✅ Equilibrado' : (d.estado === 'a' ? `⚠️ Más ${nomA.toLowerCase()} que ${nomB.toLowerCase()}. ${consejoA}` : `⚠️ Más ${nomB.toLowerCase()} que ${nomA.toLowerCase()}. ${consejoB}`);
+    return `<div style="margin:6px 0 12px;"><div style="display:flex;justify-content:space-between;font-size:13px;"><b>${nomA} ${d.pctA}%</b><b>${nomB} ${d.pctB}%</b></div>
+      <div class="musculo-barra-fondo" style="display:flex;height:12px;"><div style="width:${d.pctA}%;background:${color};border-radius:6px 0 0 6px"></div><div style="width:${d.pctB}%;background:var(--borde)"></div></div>
+      <div class="musculo-sub" style="margin-top:3px;">${d.a} contra ${d.b} series · ${msg}</div></div>`;
+  };
+  cont.innerHTML = fila('Empuje y tirón', eq.empujeTiron, 'Empuje', 'Tirón', 'Sumá remos, dominadas o jalones.', 'Sumá press o flexiones.')
+    + fila('Cadena anterior y posterior', eq.cadena, 'Anterior', 'Posterior', 'Sumá peso muerto, puentes de glúteo o curl de pierna.', 'Sumá sentadillas, zancadas o abdominales.');
+}
+
+function renderComparacionSemanas(){
+  const cont = document.getElementById('comparacionSemanas');
+  if(!cont) return;
+  const filas = compararSemanas(construirEventosFuerza(), hoyISO());
+  if(!filas.length){ cont.innerHTML = '<div class="vacio">Sin series de Fuerza en las últimas dos semanas.</div>'; return; }
+  const num = n => String(n).replace('.', ',');
+  cont.innerHTML = filas.map(f => {
+    const flecha = f.dif > 0 ? '▲' : (f.dif < 0 ? '▼' : '=');
+    const color = f.dif > 0 ? 'var(--ok)' : (f.dif < 0 ? 'var(--acento2)' : 'var(--texto-sec)');
+    const pct = f.pct === null ? 'nuevo' : (f.pct > 0 ? '+' : '') + f.pct + '%';
+    return `<div class="musculo-fila"><span class="musculo-nombre">${nombresActuales()[f.grupo] || f.grupo}</span>
+      <span class="musculo-sub" style="flex:1;">${num(f.previa)} → <b>${num(f.actual)}</b> series</span>
+      <span class="musculo-pct" style="width:78px;color:${color}">${flecha} ${pct}</span></div>`;
+  }).join('');
+}
+
 function renderRecuperacionMusculos(){
   const hoy = hoyISO();
   let eventos = construirEventosFuerza();
   if(incluirOtrasDisciplinas) eventos = eventos.concat(construirEventosOtrasDisciplinas());
-  const fatiga = calcularFatigaMuscular(eventos, hoy);
+  let fatiga = calcularFatigaMuscular(eventos, hoy);
+  // señal del salto: si el CMJ de los últimos días bajó contra su promedio, las piernas trabajadas suman fatiga
+  const compSalto = comparacionConPromedio(leerSaltos(), 'cmj', 28);
+  const ajSalto = ajustarFatigaPorSalto(fatiga, compSalto, hoy);
+  fatiga = ajSalto.fatiga;
 
   const totalesF = {};
   Object.keys(fatiga).forEach(g => { totalesF[g] = fatiga[g].fatiga; });
-  const bodyState = construirBodyStateMusculos(totalesF, REGIONES_BODYMUSCLES, 1);
+  const bodyState = construirBodyStateMusculos(totalesF, regionesActuales(), 1);
   if(chartCuerpoFrente) chartCuerpoFrente.update({ bodyState });
   if(chartCuerpoEspalda) chartCuerpoEspalda.update({ bodyState });
 
@@ -3681,12 +4059,12 @@ function renderRecuperacionMusculos(){
 
   const cont = document.getElementById('musculosLeyenda');
   const cansados = Object.keys(fatiga).filter(g => fatiga[g].fatiga >= REC_UMBRAL_RECUPERADO).sort((x, y) => fatiga[y].fatiga - fatiga[x].fatiga);
-  const listos = Object.keys(NOMBRES_GRUPOS).filter(g => !cansados.includes(g));
+  const listos = Object.keys(nombresActuales()).filter(g => !cansados.includes(g));
   let html = cansados.map(g => {
     const r = fatiga[g];
     const pct = Math.round(r.fatiga * 100);
     return `<div class="musculo-fila">
-      <span class="musculo-nombre">${NOMBRES_GRUPOS[g] || g}</span>
+      <span class="musculo-nombre">${nombresActuales()[g] || g}</span>
       <div class="musculo-detalle">
         <div class="musculo-barra-fondo"><div class="musculo-barra" style="width:${pct}%; background:${colorParaIntensidad(r.fatiga)}"></div></div>
         <div class="musculo-sub">Último trabajo ${textoDiasDesde(r.diasDesde)} · ${textoDiasParaRecuperar(r.diasParaRecuperar)}</div>
@@ -3695,7 +4073,15 @@ function renderRecuperacionMusculos(){
     </div>`;
   }).join('');
   if(cansados.length === 0) html = '<div class="vacio">Ningún músculo está fatigado hoy.</div>';
-  html += `<div class="recup-listos">✅ <b>Listos para entrenar:</b> ${listos.map(g => NOMBRES_GRUPOS[g] || g).join(', ') || '—'}</div>`;
+  if(ajSalto.ajuste){
+    const pctTxt = Math.abs(ajSalto.ajuste.difPct).toString().replace('.', ',');
+    html = (ajSalto.ajuste.afectados.length
+      ? `<div class="alerta-sobrecarga" style="margin-bottom:8px;">🦘 Tu salto (CMJ del ${formatearFecha(ajSalto.ajuste.fecha)}) está ${pctTxt} % por debajo de tu promedio de 28 días: sumé fatiga extra a las piernas que ya venían trabajadas.</div>`
+      : `<div class="alerta-sobrecarga" style="margin-bottom:8px;">🦘 Tu salto (CMJ del ${formatearFecha(ajSalto.ajuste.fecha)}) está ${pctTxt} % por debajo de tu promedio de 28 días, pero tus piernas no tienen trabajo reciente: puede ser cansancio general (sueño, estrés, otras disciplinas).</div>`) + html;
+  } else if(compSalto && diasEntreISO(compSalto.fecha, hoy) <= 3){
+    html = `<div class="musculo-sub" style="margin-bottom:8px;">🦘 Tu salto (CMJ) está ${compSalto.difPct >= 0 ? 'igual o por encima' : 'apenas por debajo'} de tu promedio: sin señal extra de fatiga en las piernas.</div>` + html;
+  }
+  html += `<div class="recup-listos">✅ <b>Listos para entrenar:</b> ${listos.map(g => nombresActuales()[g] || g).join(', ') || '—'}</div>`;
   cont.innerHTML = html;
 }
 
@@ -3705,7 +4091,7 @@ function renderSeriesSemana(){
   const tot = seriesPorGrupoEnVentana(construirEventosFuerza(), hoyISO(), 7);
   const colores = { bajo: 'var(--acento2)', ideal: 'var(--ok)', alto: 'var(--mal)' };
   const etiquetas = { bajo: 'por debajo de 10', ideal: 'dentro de 10–20', alto: 'más de 20' };
-  const grupos = Object.keys(NOMBRES_GRUPOS).sort((x, y) => (tot[y] || 0) - (tot[x] || 0));
+  const grupos = Object.keys(nombresActuales()).sort((x, y) => (tot[y] || 0) - (tot[x] || 0));
   if(!grupos.some(g => tot[g] > 0)){
     cont.innerHTML = '<div class="vacio">Sin series de Fuerza en los últimos 7 días.</div>';
     return;
@@ -3715,7 +4101,7 @@ function renderSeriesSemana(){
     const zona = zonaSeriesSemana(n);
     const ancho = Math.min(100, Math.round(n / SEMANA_SERIES_MAX * 100));
     return `<div class="musculo-fila" title="${etiquetas[zona]}">
-      <span class="musculo-nombre">${NOMBRES_GRUPOS[g]}</span>
+      <span class="musculo-nombre">${nombresActuales()[g]}</span>
       <div class="musculo-barra-fondo"><div class="musculo-barra" style="width:${ancho}%; background:${colores[zona]}"></div></div>
       <span class="musculo-pct" style="width:40px;">${(Math.round(n * 10) / 10).toString().replace('.', ',')}</span>
     </div>`;
@@ -3733,7 +4119,7 @@ function renderDiagramaMusculos(){
     totales = combinarTotalesMusculares(totales, totalesOtras);
   }
 
-  const bodyState = construirBodyStateMusculos(totales, REGIONES_BODYMUSCLES);
+  const bodyState = construirBodyStateMusculos(totales, regionesActuales());
   if(chartCuerpoFrente) chartCuerpoFrente.update({ bodyState });
   if(chartCuerpoEspalda) chartCuerpoEspalda.update({ bodyState });
 
@@ -3751,7 +4137,7 @@ function renderDiagramaMusculos(){
   cont.innerHTML = entradas.map(([g,v]) => {
     const pct = Math.round((v/maxV)*100);
     return `<div class="musculo-fila">
-      <span class="musculo-nombre">${NOMBRES_GRUPOS[g]||g}</span>
+      <span class="musculo-nombre">${nombresActuales()[g]||g}</span>
       <div class="musculo-barra-fondo"><div class="musculo-barra" style="width:${pct}%; background:${colorParaIntensidad(v/maxV)}"></div></div>
       <span class="musculo-pct">${pct}%</span>
     </div>`;
@@ -3920,8 +4306,70 @@ async function renderGarminFuerza(){
   }).join('');
 }
 
+
+/* ============ Progreso por ejercicio ============ */
+function nombresConCargaEnHistorial(){
+  const set = new Set();
+  leerSesiones().forEach(s => (s.ejercicios || []).forEach(e => {
+    if(e.nombre && e.carga === 'peso' && (e.series || []).some(x => Number(x && x.valor) > 0 && Number(x && x.cantidad) > 0)) set.add(e.nombre);
+  }));
+  return [...set].sort((a, b) => a.localeCompare(b, 'es'));
+}
+function svgProgreso(hist){
+  const W = 320, H = 150, pl = 34, pr = 8, pt = 10, pb = 22;
+  const valores = hist.map(h => h.e1rm != null ? h.e1rm : h.mejorKg);
+  const todos = valores.concat(hist.map(h => h.mejorKg));
+  const max = Math.max.apply(null, todos), min = Math.min.apply(null, todos);
+  const lo = Math.max(0, min - (max - min) * 0.15 - 1), hi = max + (max - min) * 0.15 + 1;
+  const x = i => pl + (hist.length === 1 ? (W - pl - pr) / 2 : i * (W - pl - pr) / (hist.length - 1));
+  const y = v => pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb);
+  const linea = vals => vals.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
+  const puntos = (vals, color) => vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" fill="${color}"/>`).join('');
+  const kgs = hist.map(h => h.mejorKg);
+  const ticks = [lo, (lo + hi) / 2, hi].map(v => `<text x="${pl - 4}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="#8a97a6">${Math.round(v)}</text><line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#2a3441" stroke-width="0.5"/>`).join('');
+  const f0 = formatearFecha(hist[0].fecha).slice(0, 5), f1 = formatearFecha(hist[hist.length - 1].fecha).slice(0, 5);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin-top:8px" role="img" aria-label="Evolución del peso y del 1RM estimado">
+    ${ticks}
+    <path d="${linea(kgs)}" fill="none" stroke="#ffb020" stroke-width="2"/>${puntos(kgs, '#ffb020')}
+    ${hist.some(h => h.e1rm != null) ? `<path d="${linea(valores)}" fill="none" stroke="#ff5470" stroke-width="1.5" stroke-dasharray="4 3"/>${puntos(valores, '#ff5470')}` : ''}
+    <text x="${pl}" y="${H - 6}" font-size="9" fill="#8a97a6">${f0}</text><text x="${W - pr}" y="${H - 6}" font-size="9" text-anchor="end" fill="#8a97a6">${f1}</text>
+  </svg>
+  <div class="hint" style="margin-top:2px"><span style="color:#ffb020">━</span> peso más alto · <span style="color:#ff5470">┅</span> 1RM estimado (kg)</div>`;
+}
+function renderProgresoEjercicio(){
+  const dl = document.getElementById('datalistProgreso');
+  if(dl) dl.innerHTML = nombresConCargaEnHistorial().map(n => `<option value="${escapeAttr(n)}"></option>`).join('');
+  const cont = document.getElementById('progresoEjercicio');
+  if(!cont) return;
+  const nombre = (document.getElementById('inProgresoEjercicio').value || '').trim();
+  if(!nombre){ cont.innerHTML = '<div class="hint" style="margin-top:8px">Elegí un ejercicio para ver cómo evolucionó el peso, tu 1RM estimado y tus récords.</div>'; return; }
+  const hist = historialEjercicio(leerSesiones(), nombre, normalizarTexto);
+  if(!hist.length){ cont.innerHTML = '<div class="hint" style="margin-top:8px">No hay sesiones con peso y repeticiones cargadas para ese ejercicio.</div>'; return; }
+  const rec = recordsEjercicio(hist);
+  const num = n => String(n).replace('.', ',');
+  const fila = (etq, r, unidad) => r ? `<div class="musculo-fila"><span class="musculo-nombre" style="width:auto;flex:1">${etq}</span><span class="musculo-sub"><b>${num(r.valor)} ${unidad}</b> · ${formatearFecha(r.fecha)}${r.reciente ? ' 🆕' : ''}</span></div>` : '';
+  const prog = sugerirProgresion(hist, hoyISO(), diasEntreISO);
+  const ult = hist.slice(-5).reverse().map(h => `<div class="musculo-fila"><span class="musculo-nombre" style="width:auto;flex:1">${formatearFecha(h.fecha)}</span><span class="musculo-sub">${h.series.map(x => x.reps + '×' + num(x.kg)).join(' · ')}</span></div>`).join('');
+  cont.innerHTML = svgProgreso(hist) +
+    `<h3 class="subtitulo-hist">Récords</h3>` + fila('Peso más alto', rec.pesoMax, 'kg') + fila('1RM estimado', rec.e1rm, 'kg') + fila('Mayor volumen en una sesión', rec.volumen, 'kg') +
+    (hist.length === 1 ? '<div class="hint">Es la primera sesión con este ejercicio: todavía no hay récord que batir.</div>' : '') +
+    (prog ? `<div class="alerta-progresion">💡 <b>Sugerencia:</b> ${prog.texto}<div class="hint" style="margin-top:4px">Guía general de progresión doble (8 a 12 repeticiones), no una prescripción. Si venís cansado o con una molestia, no subas.</div></div>` : '') +
+    `<h3 class="subtitulo-hist">Últimas sesiones</h3>` + ult +
+    `<div class="hint" style="margin-top:6px">El 1RM se estima con la fórmula de Epley y solo con series de hasta 12 repeticiones.</div>`;
+}
+
+// Resumen semanal compartido con Mi plan (Mínimos): una fila por semana, domingo a sábado.
+const K_FUERZA_SEMANAL = 'entrenamiento_fuerza_semanal';
+function publicarResumenSemanal(lista){
+  try{
+    const semanas = resumenSemanalFuerza(lista, hoyISO(), 12);
+    localStorage.setItem(K_FUERZA_SEMANAL, JSON.stringify({v: 1, actualizado: new Date().toISOString(), semanas}));
+  }catch(e){ console.error('No se pudo publicar el resumen semanal de fuerza para Mi plan', e); }
+}
+
 function renderHistorial(){
   renderGarminFuerza();
+  if(document.getElementById('cardProgreso') && document.getElementById('cardProgreso').open) renderProgresoEjercicio();
   const cont = document.getElementById('listaHistorial');
   const lista = leerSesiones().slice().sort((a,b) => b.fecha.localeCompare(a.fecha) || b.id.localeCompare(a.id));
 
@@ -4369,7 +4817,7 @@ function svRenderHistorial(){
 limpiarFormularioPlan();
 renderPlanHoyBanner();
 // 3-dic: sesiones a la base interna; al terminar de abrirla se vuelve a dibujar lo que las usa
-initBigStore().then(() => { try{ renderHistorial(); renderPlanHoyBanner(); }catch(e){ console.error(e); } });
+initBigStore().then(() => { try{ publicarResumenSemanal(leerSesiones()); renderHistorial(); renderPlanHoyBanner(); }catch(e){ console.error(e); } });
 
 // Mide el alto REAL del header (sticky) y lo deja como variable CSS, para que
 // la tarjeta de cronómetro de la sesión en vivo se pegue justo debajo —
