@@ -185,6 +185,7 @@
     <button id="tabBtnRutinas" onclick="mostrarTab('rutinas')">🔁 Rutinas</button>
     <button id="tabBtnMusculos" onclick="mostrarTab('musculos')">💪 Músculos</button>
     <button id="tabBtnSaltos" onclick="mostrarTab('saltos')">🦘 Saltos</button>
+    <button id="tabBtnTecnica" onclick="mostrarTab('tecnica')">🧍 Técnica</button>
   </nav>
 </header>
 
@@ -387,6 +388,26 @@
     <div class="card">
       <h2>Ejercicios ajustados a mano</h2>
       <div id="listaAjustesGuardados"></div>
+    </div>
+  </section>
+
+  <section id="tab-tecnica">
+    <div class="card">
+      <h2>Técnica en 3D</h2>
+      <select id="tecEjercicio" onchange="tecElegirEjercicio(this.value)"></select>
+      <canvas id="tecCanvas" style="width:100%;height:340px;background:var(--card2);border:1px solid var(--borde);border-radius:12px;touch-action:none;display:block;margin-bottom:8px;"></canvas>
+      <div class="fila" style="margin-bottom:8px;">
+        <button class="btn btn-mini" id="tecBtnPausa" onclick="tecPausa()">⏸ Pausa</button>
+        <button class="btn btn-mini" onclick="tecVelocidad()" id="tecBtnVel">1×</button>
+        <button class="btn btn-mini" onclick="tecVista('lado')">Lado</button>
+        <button class="btn btn-mini" onclick="tecVista('frente')">Frente</button>
+        <button class="btn btn-mini" onclick="tecVista('tres')">3/4</button>
+      </div>
+      <label>Cómo se ve</label>
+      <select id="tecVariante" onchange="tecElegirVariante(this.value)"></select>
+      <div id="tecTexto" style="font-size:13.5px;line-height:1.45;margin:2px 0 10px;"></div>
+      <div id="tecMusculos" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
+      <div style="font-size:11.5px;color:var(--texto-sec);">Arrastrá el dibujo para girarlo. Es una guía general de técnica hecha con un maniquí simple: no reemplaza a un entrenador.</div>
     </div>
   </section>
 
@@ -1088,16 +1109,20 @@ function mostrarTab(nombre){
   document.getElementById('tab-rutinas').classList.toggle('activa', nombre==='rutinas');
   document.getElementById('tab-musculos').classList.toggle('activa', nombre==='musculos');
   document.getElementById('tab-saltos').classList.toggle('activa', nombre==='saltos');
+  document.getElementById('tab-tecnica').classList.toggle('activa', nombre==='tecnica');
   document.getElementById('tab-vivo').classList.remove('activa');
   document.getElementById('tabBtnRegistrar').classList.toggle('activa', nombre==='registrar');
   document.getElementById('tabBtnHistorial').classList.toggle('activa', nombre==='historial');
   document.getElementById('tabBtnRutinas').classList.toggle('activa', nombre==='rutinas');
   document.getElementById('tabBtnMusculos').classList.toggle('activa', nombre==='musculos');
   document.getElementById('tabBtnSaltos').classList.toggle('activa', nombre==='saltos');
+  document.getElementById('tabBtnTecnica').classList.toggle('activa', nombre==='tecnica');
+  if(nombre !== 'tecnica') tecDetener();
   if(nombre === 'historial') renderHistorial();
   if(nombre === 'rutinas') mostrarSubModoRutinas(modoRutinasVista);
   if(nombre === 'musculos') renderMusculos();
   if(nombre === 'saltos') svRender();
+  if(nombre === 'tecnica') tecIniciar();
 }
 
 /* ============ Ejercicios (formulario) ============ */
@@ -3591,6 +3616,415 @@ function resumenSemanalFuerza(sesiones, hoyISOStr, semanas){
   return claves.map(k => { const r = porSemana[k]; r.minutos = Math.round(r.minutos); r.volumenKg = Math.round(r.volumenKg); r.tss = Math.round(r.tss); return r; });
 }
 /*EJER-FIN*/
+
+/*MANIQUI-INI*/
+// Maniquí 3D hecho con código (sin librerías ni modelos): un esqueleto de 16 articulaciones que se arma con
+// ángulos por segmento y se dibuja con proyección ortogonal. Prueba: node tests/maniqui.js
+// Convención: x = lateral (derecha +), y = arriba, z = adelante (la persona mira hacia +z). Altura total = 1.
+// Cada ángulo es del segmento en el mundo, medido desde "arriba" (+y) girando hacia adelante (+z), en grados:
+// 0 = apunta arriba, 90 = adelante, 180 = abajo, 270 = atrás. Así una pierna parada es 180 y un muslo
+// horizontal hacia adelante es 90.
+const MQ = {
+  cadera: 0.09, hombro: 0.129, muslo: 0.245, pierna: 0.246, tobillo: 0.04, pie: 0.14,
+  lumbar: 0.15, dorsal: 0.17, cabeza: 0.13, brazo: 0.186, antebrazo: 0.146, mano: 0.07,
+};
+function mqRad(g){ return g * Math.PI / 180; }
+function mqDir(theta, fi, lado){
+  const t = mqRad(theta), f = mqRad(fi || 0);
+  return [lado * Math.sin(f), Math.cos(t) * Math.cos(f), Math.sin(t) * Math.cos(f)];
+}
+function mqSuma(a, b, k){ return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
+// Dos huesos en el plano (y,z): devuelve los ángulos del primero y del segundo para llegar al objetivo.
+// signo = +1 o -1 elige hacia qué lado se dobla la articulación del medio.
+function mqIK2(origen, objetivo, l1, l2, signo){
+  const dy = objetivo[0] - origen[0], dz = objetivo[1] - origen[1];
+  let d = Math.hypot(dy, dz);
+  const dmin = Math.abs(l1 - l2) + 1e-4, dmax = l1 + l2 - 1e-4;
+  const dc = Math.min(dmax, Math.max(dmin, d));
+  const base = Math.atan2(dz, dy);
+  const cosA = (l1 * l1 + dc * dc - l2 * l2) / (2 * l1 * dc);
+  const alfa = Math.acos(Math.max(-1, Math.min(1, cosA)));
+  const t1 = base + signo * alfa;
+  const codo = [origen[0] + l1 * Math.cos(t1), origen[1] + l1 * Math.sin(t1)];
+  const t2 = Math.atan2(objetivo[1] - codo[1], objetivo[0] - codo[0]);
+  // si el objetivo no se alcanza, el segundo hueso sigue la línea del primero
+  const alcanza = d >= dmin && d <= dmax;
+  return {t1: t1 * 180 / Math.PI, t2: (alcanza ? t2 : t1) * 180 / Math.PI};
+}
+const MQ_DEFECTO = {tl: 0, td: null, cab: null, mL: 180, sL: 180, pie: 90, b: 180, a: 180, fi: 0, fp: 0, ancla: 'pie', alt: 0.5, mun: null, codo: -1};
+// Devuelve las articulaciones en coordenadas del mundo, con la altura de la persona = 1 * escala.
+function mqPose(pose, escala){
+  const p = Object.assign({}, MQ_DEFECTO, pose);
+  const e = escala || 1;
+  const td = p.td === null ? p.tl : p.td, cab = p.cab === null ? td : p.cab;
+  const J = {};
+  J.pelvis = [0, 0, 0];
+  [-1, 1].forEach(lado => {
+    const k = lado < 0 ? 'i' : 'd';
+    const cad = [lado * MQ.cadera * e, 0, 0];
+    const rod = mqSuma(cad, mqDir(p.mL, p.fp, lado), MQ.muslo * e);
+    const tob = mqSuma(rod, mqDir(p.sL, p.fp, lado), MQ.pierna * e);
+    const pun = mqSuma(tob, mqDir(p.pie, 0, 1), MQ.pie * e);
+    pun[0] = tob[0];
+    J['cadera_' + k] = cad; J['rodilla_' + k] = rod; J['tobillo_' + k] = tob; J['punta_' + k] = pun;
+  });
+  J.medio = mqSuma(J.pelvis, mqDir(p.tl, 0, 1), MQ.lumbar * e);
+  J.cuello = mqSuma(J.medio, mqDir(td, 0, 1), MQ.dorsal * e);
+  J.cabeza = mqSuma(J.cuello, mqDir(cab, 0, 1), MQ.cabeza * e);
+  [-1, 1].forEach(lado => {
+    const k = lado < 0 ? 'i' : 'd';
+    J['hombro_' + k] = [J.cuello[0] + lado * MQ.hombro * e, J.cuello[1] - 0.02 * e, J.cuello[2]];
+  });
+  // apoyo: se traslada todo para que el cuerpo toque el piso (o la camilla) donde corresponde
+  let T = [0, 0, 0];
+  if(p.ancla === 'pelvis'){ T = [0, p.alt * e, 0]; }
+  else {
+    const minY = Math.min(J.tobillo_i[1], J.tobillo_d[1], J.punta_i[1], J.punta_d[1]);
+    const zc = (J.tobillo_i[2] + J.punta_i[2]) / 2;
+    T = [0, MQ.tobillo * e - minY, -zc];
+  }
+  Object.keys(J).forEach(k => { J[k] = [J[k][0] + T[0], J[k][1] + T[1], J[k][2] + T[2]]; });
+  // brazos: por ángulos o por IK hacia donde va la muñeca
+  [-1, 1].forEach(lado => {
+    const k = lado < 0 ? 'i' : 'd';
+    const h = J['hombro_' + k];
+    let t1 = p.b, t2 = p.a;
+    if(p.mun){
+      let ref = [0, 0];
+      if(p.mun.ref === 'N') ref = [J.cuello[1], J.cuello[2]];
+      else if(p.mun.ref === 'S') ref = [h[1], h[2]];
+      const objetivo = [ref[0] + p.mun.d[0] * e, ref[1] + p.mun.d[1] * e];
+      const r = mqIK2([h[1], h[2]], objetivo, MQ.brazo * e, MQ.antebrazo * e, p.codo);
+      t1 = r.t1; t2 = r.t2;
+    }
+    const cod = mqSuma(h, mqDir(t1, p.fi * 1, lado), MQ.brazo * e);
+    const mun = mqSuma(cod, mqDir(t2, p.fi * 1, lado), MQ.antebrazo * e);
+    J['codo_' + k] = cod; J['muneca_' + k] = mun;
+  });
+  J._ancla = T;
+  return J;
+}
+function mqLerp(a, b, t){
+  if(typeof a === 'number' && typeof b === 'number') return a + (b - a) * t;
+  if(Array.isArray(a) && Array.isArray(b)) return a.map((v, i) => mqLerp(v, b[i], t));
+  if(a && b && typeof a === 'object' && typeof b === 'object'){
+    const o = {}; Object.keys(a).forEach(k => { o[k] = (k in b) ? mqLerp(a[k], b[k], t) : a[k]; }); return o;
+  }
+  return t < 0.5 ? a : b;
+}
+function mqSuavizar(t){ return t * t * (3 - 2 * t); }
+// Una repetición: va de la primera a la última pose y vuelve, con una pausa en cada extremo.
+// cuadros: [{pose, dur}] donde dur es el tiempo en segundos del tramo hacia el cuadro siguiente.
+function mqPoseEnTiempo(cuadros, t, pausa){
+  const n = cuadros.length;
+  if(n === 1) return cuadros[0].pose;
+  const pa = pausa == null ? 0.25 : pausa;
+  const tramos = [];
+  for(let i = 0; i < n - 1; i++) tramos.push({a: i, b: i + 1, d: cuadros[i].dur});
+  for(let i = n - 1; i > 0; i--) tramos.push({a: i, b: i - 1, d: cuadros[i - 1].dur});
+  const total = tramos.reduce((x, y) => x + y.d, 0) + pa * 2;
+  let u = ((t % total) + total) % total;
+  // pausa al inicio
+  if(u < pa) return cuadros[0].pose;
+  u -= pa;
+  for(let i = 0; i < tramos.length; i++){
+    const tr = tramos[i];
+    if(u < tr.d) return mqLerp(cuadros[tr.a].pose, cuadros[tr.b].pose, mqSuavizar(u / tr.d));
+    u -= tr.d;
+    if(i === n - 2){ if(u < pa) return cuadros[n - 1].pose; u -= pa; }
+  }
+  return cuadros[0].pose;
+}
+function mqDuracionRepeticion(cuadros, pausa){
+  const pa = pausa == null ? 0.25 : pausa;
+  let t = 0; for(let i = 0; i < cuadros.length - 1; i++) t += cuadros[i].dur * 2;
+  return cuadros.length === 1 ? 1 : t + pa * 2;
+}
+// Proyección ortogonal con giro (yaw) alrededor del eje vertical y una inclinación (pitch) suave.
+// yaw 0 = de frente, 90 = de costado (la persona mira a la derecha de la pantalla).
+function mqProyectar(punto, yaw, pitch){
+  const y = mqRad(yaw), pi = mqRad(pitch);
+  const X = punto[0] * Math.cos(y) + punto[2] * Math.sin(y);
+  const D = -punto[0] * Math.sin(y) + punto[2] * Math.cos(y);
+  const Y = punto[1] * Math.cos(pi) + D * Math.sin(pi);
+  const prof = D * Math.cos(pi) - punto[1] * Math.sin(pi);
+  return {x: X, y: Y, prof};
+}
+// Qué segmentos del maniquí pinta cada grupo muscular.
+const MQ_SEGMENTOS_DE_GRUPO = {
+  pecho: ['dorsal'], espalda: ['dorsal', 'lumbar'], trapecios: ['dorsal'], lumbares: ['lumbar'], abdominales: ['lumbar'],
+  hombros: ['hombro'], biceps: ['brazo'], triceps: ['brazo'], antebrazos: ['antebrazo'],
+  gluteos: ['cadera', 'muslo'], cuadriceps: ['muslo'], isquiotibiales: ['muslo'], gemelos: ['pierna'],
+};
+function mqResaltado(gruposPeso){
+  const r = {};
+  Object.keys(gruposPeso || {}).forEach(g => {
+    (MQ_SEGMENTOS_DE_GRUPO[g] || []).forEach(seg => { r[seg] = Math.max(r[seg] || 0, gruposPeso[g]); });
+  });
+  return r;
+}
+/*MANIQUI-FIN*/
+
+/*TECNICA-INI*/
+// Ejercicios del maniquí: poses clave (ángulos del mundo, ver MQ arriba), forma correcta y errores comunes.
+// Armados a mano y verificados a ojo con el maniquí: son una guía de técnica general, no reemplazan a un entrenador.
+const TEC_EJERCICIOS = (() => {
+  const c = (pose, dur) => ({pose, dur: dur || 1.2});
+  const con = (base, cambios) => Object.assign({}, base, cambios);
+  const lista = [];
+
+  // 1. Sentadilla con barra atrás
+  const sentArriba = {tl: 5, td: 5, cab: 5, mL: 180, sL: 180, mun: {ref: 'N', d: [-0.03, -0.07]}, codo: -1};
+  const sentAbajo = con(sentArriba, {tl: 38, td: 38, cab: 25, mL: 105, sL: 203});
+  lista.push({
+    id: 'sentadilla', nombre: 'Sentadilla', prop: 'barra', vista: {yaw: 90, pitch: 8},
+    claves: ['Pies al ancho de los hombros, puntas apenas hacia afuera.', 'Bajá con la cadera atrás y las rodillas siguiendo la línea de los pies.', 'Pecho alto y espalda neutra; el peso queda sobre todo el pie, talón incluido.'],
+    bien: [c(sentArriba, 1.5), c(sentAbajo)],
+    errores: [
+      {id: 'talones', nombre: 'Talones despegados y torso caído', texto: 'Si los talones se levantan y el pecho se cae hacia adelante, la carga se va a la zona lumbar y las rodillas. Trabajá la movilidad de tobillo y bajá el peso.',
+       cuadros: [c(sentArriba, 1.5), c(con(sentAbajo, {tl: 62, td: 70, cab: 55, mL: 100, sL: 216, pie: 58}))]},
+      {id: 'profundidad', nombre: 'Poca profundidad', texto: 'Bajar solo hasta un cuarto reduce el trabajo de glúteos y muslos. Bajá hasta que el muslo llegue a la horizontal, si tu movilidad y tus rodillas lo permiten.',
+       cuadros: [c(sentArriba, 1.5), c(con(sentAbajo, {tl: 18, td: 18, cab: 12, mL: 145, sL: 192}))]},
+    ],
+  });
+
+  // 2. Peso muerto
+  const pmArriba = {tl: 0, td: 0, cab: 0, mL: 180, sL: 180, b: 182, a: 182};
+  const pmAbajo = con(pmArriba, {tl: 50, td: 50, cab: 35, mL: 135, sL: 190, b: 180, a: 180});
+  lista.push({
+    id: 'peso-muerto', nombre: 'Peso muerto', prop: 'barra', vista: {yaw: 90, pitch: 8},
+    claves: ['La barra sale pegada a las piernas y pasa sobre la mitad del pie.', 'Empujá el piso con las piernas y llevá la cadera adelante al final.', 'Espalda larga y firme todo el recorrido: nada de redondearla.'],
+    bien: [c(pmArriba, 1.6), c(pmAbajo, 1.6)],
+    errores: [
+      {id: 'espalda', nombre: 'Espalda redondeada', texto: 'Con la zona dorsal doblada hacia adelante, los discos de la columna quedan mal apoyados bajo carga. Bajá el peso y ejercitá la bisagra de cadera con la espalda firme.',
+       cuadros: [c(pmArriba, 1.6), c(con(pmAbajo, {tl: 28, td: 82, cab: 68}), 1.6)]},
+      {id: 'lejos', nombre: 'Barra lejos del cuerpo', texto: 'Cuando la barra se aleja de las piernas, el brazo de palanca sobre la espalda baja crece y todo se vuelve más pesado. Mantenela rozando el muslo.',
+       cuadros: [c(pmArriba, 1.6), c(con(pmAbajo, {b: 160, a: 160}), 1.6)]},
+    ],
+  });
+
+  // 3. Press de banca (acostado)
+  const pbBase = {ancla: 'pelvis', alt: 0.25, tl: 270, td: 270, cab: 270, mL: 85, sL: 185, pie: 90, codo: -1};
+  const pbArriba = con(pbBase, {mun: {ref: 'S', d: [0.32, 0]}});
+  const pbAbajo = con(pbBase, {mun: {ref: 'S', d: [0.07, 0.03]}});
+  lista.push({
+    id: 'press-banca', nombre: 'Press de banca', prop: 'barra', banco: true, vista: {yaw: 90, pitch: 8},
+    claves: ['Omóplatos juntos y apoyados en el banco, pies firmes en el piso.', 'Bajá la barra controlada hasta rozar el pecho a la altura de la mitad.', 'Empujá subiendo la barra hasta extender los brazos, sin despegar la cadera.'],
+    bien: [c(pbArriba, 1.5), c(pbAbajo, 1.5)],
+    errores: [
+      {id: 'barra-baja', nombre: 'Barra hacia el abdomen', texto: 'Si la barra baja hacia el abdomen, el hombro queda mal ubicado y el pecho trabaja menos. La barra tiene que bajar a la altura de la mitad del pecho.',
+       cuadros: [c(pbArriba, 1.5), c(con(pbBase, {mun: {ref: 'S', d: [0.07, 0.24]}}), 1.5)]},
+      {id: 'cadera', nombre: 'Cadera despegada del banco', texto: 'Levantar la cadera para ayudarte a empujar sobrecarga la zona lumbar. Bajá el peso y mantené la cadera apoyada.',
+       cuadros: [c(con(pbArriba, {}), 1.5), c(con(pbAbajo, {tl: 252, td: 266}), 1.5)]},
+    ],
+  });
+
+  // 4. Press militar de pie
+  const pmArr = {tl: 2, td: 2, cab: 2, mL: 180, sL: 180, mun: {ref: 'N', d: [0.29, 0.0]}, codo: -1};
+  const pmAba = con(pmArr, {mun: {ref: 'N', d: [0.02, 0.07]}});
+  lista.push({
+    id: 'press-militar', nombre: 'Press militar', prop: 'barra', vista: {yaw: 90, pitch: 8},
+    claves: ['Glúteos y abdomen firmes para que el tronco quede vertical.', 'La barra sube en línea recta; al pasar la frente, la cabeza se mueve apenas hacia atrás.', 'Terminá con los brazos extendidos sobre los hombros, sin arquear la espalda.'],
+    bien: [c(pmAba, 1.2), c(pmArr, 1.2)].reverse().map((q, i) => i === 0 ? c(pmAba, 1.4) : c(pmArr, 1.4)),
+    errores: [
+      {id: 'arco', nombre: 'Espalda arqueada', texto: 'Echar el torso hacia atrás para empujar la barra carga la zona lumbar. Apretá glúteos y abdomen y bajá el peso hasta poder subirla derecho.',
+       cuadros: [c(pmAba, 1.4), c(con(pmArr, {tl: -14, td: -10, cab: -2, mun: {ref: 'N', d: [0.27, 0.05]}}), 1.4)]},
+    ],
+  });
+
+  // 5. Flexiones (cuerpo en línea; las manos quedan clavadas en el piso)
+  const fl = (ang, hz) => ({ancla: 'pie', tl: ang, td: ang, cab: ang, mL: ang + 180, sL: ang + 180, pie: 160, mun: {ref: 'mundo', d: [0.02, hz]}, codo: -1});
+  lista.push({
+    id: 'flexiones', nombre: 'Flexiones', prop: null, vista: {yaw: 90, pitch: 8},
+    claves: ['Cuerpo en una sola línea de la cabeza a los talones.', 'Manos debajo de los hombros; los codos bajan a unos 45° del cuerpo.', 'Bajá hasta casi rozar el piso con el pecho y subí empujando el piso.'],
+    bien: [c(fl(79, 0.772), 1.2), c(fl(88, 0.772), 1.2)],
+    errores: [
+      {id: 'cadera-caida', nombre: 'Cadera caída', texto: 'Si la cadera se hunde, la zona lumbar se arquea y el abdomen deja de trabajar. Apretá glúteos y abdomen para mantener la línea.',
+       cuadros: [c(fl(79, 0.772), 1.2), c(con(fl(88, 0.772), {tl: 104, td: 94, mL: 262, sL: 268}), 1.2)]},
+      {id: 'cadera-alta', nombre: 'Cadera arriba', texto: 'Subir la cadera como una carpa le saca trabajo al pecho. Alineá el cuerpo y, si hace falta, apoyá las rodillas.',
+       cuadros: [c(fl(79, 0.772), 1.2), c(con(fl(88, 0.772), {tl: 70, td: 78, mL: 296, sL: 268}), 1.2)]},
+    ],
+  });
+
+  // 6. Remo con barra (torso inclinado)
+  const rmBase = {tl: 62, td: 62, cab: 40, mL: 145, sL: 192, codo: 1};
+  const rmAbajo = con(rmBase, {b: 180, a: 180});
+  const rmArriba = con(rmBase, {mun: {ref: 'S', d: [-0.2, -0.14]}});
+  lista.push({
+    id: 'remo-barra', nombre: 'Remo con barra', prop: 'barra', vista: {yaw: 90, pitch: 8},
+    claves: ['Torso inclinado y fijo, espalda neutra, rodillas flexionadas.', 'Tirá la barra hacia el abdomen llevando los codos atrás y pegados.', 'Bajá con control hasta estirar los brazos, sin que el torso se mueva.'],
+    bien: [c(rmAbajo, 1.2), c(rmArriba, 1.2)],
+    errores: [
+      {id: 'balanceo', nombre: 'Balanceo del torso', texto: 'Levantar el torso para ayudar a subir la barra le saca trabajo a la espalda y sobrecarga la zona lumbar. Bajá el peso y mantené el torso quieto.',
+       cuadros: [c(rmAbajo, 1.2), c(con(rmArriba, {tl: 32, td: 30, cab: 15, mun: {ref: 'S', d: [-0.2, -0.1]}}), 1.2)]},
+    ],
+  });
+
+  // 7. Curl de bíceps
+  const cuBase = {tl: 0, td: 0, cab: 0, mL: 180, sL: 180, b: 180, a: 180};
+  lista.push({
+    id: 'curl-biceps', nombre: 'Curl de bíceps', prop: 'mancuernas', vista: {yaw: 90, pitch: 8},
+    claves: ['Codos pegados a las costillas y quietos.', 'Subí hasta que el antebrazo quede casi vertical, apretando el bíceps.', 'Bajá lento hasta extender el brazo, sin balancear el cuerpo.'],
+    bien: [c(cuBase, 1.1), c(con(cuBase, {a: 28}), 1.1)],
+    errores: [
+      {id: 'balanceo', nombre: 'Balanceo y codos adelante', texto: 'Si empujás con el cuerpo y los codos se van adelante, el hombro y la espalda hacen el trabajo y el bíceps se pierde parte del estímulo. Bajá el peso y quedate quieto.',
+       cuadros: [c(cuBase, 1.1), c(con(cuBase, {tl: -12, td: -12, cab: -5, b: 150, a: 20}), 1.1)]},
+    ],
+  });
+
+  // 8. Elevación lateral
+  const elBase = {tl: 0, td: 0, cab: 0, mL: 180, sL: 180, b: 180, a: 180, fi: 6};
+  lista.push({
+    id: 'elevacion-lateral', nombre: 'Elevación lateral', prop: 'mancuernas', vista: {yaw: 0, pitch: 6},
+    claves: ['Codos apenas flexionados, brazos abiertos hacia los costados.', 'Subí hasta la altura de los hombros, como si vertieras una jarra.', 'Bajá controlado; no uses impulso con el cuerpo.'],
+    bien: [c(elBase, 1.2), c(con(elBase, {fi: 88}), 1.2)],
+    errores: [
+      {id: 'alto', nombre: 'Subir por encima de los hombros', texto: 'Pasar la altura del hombro mete al trapecio y puede irritar el hombro. Frená cuando los brazos queden paralelos al piso.',
+       cuadros: [c(elBase, 1.2), c(con(elBase, {fi: 125, tl: -8, td: -8}), 1.2)]},
+    ],
+  });
+  return lista;
+})();
+function tecCuadros(ej, variante){
+  if(!variante || variante === 'bien') return ej.bien;
+  const e = ej.errores.filter(x => x.id === variante)[0];
+  return e ? e.cuadros : ej.bien;
+}
+/*TECNICA-FIN*/
+
+// ===== Pestaña Técnica: dibujo del maniquí en canvas =====
+const tec = {ej: null, variante: 'bien', yaw: 90, pitch: 8, vel: 1, pausa: false, t: 0, raf: 0, ultimo: 0, listo: false};
+const TEC_VELOCIDADES = [0.25, 0.5, 1, 2];
+function tecIniciar(){
+  const sel = document.getElementById('tecEjercicio');
+  if(!tec.listo){
+    sel.innerHTML = TEC_EJERCICIOS.map(e => `<option value="${e.id}">${e.nombre}</option>`).join('');
+    tec.listo = true;
+    tec.canvas = document.getElementById('tecCanvas');
+    tecGestos();
+    tecElegirEjercicio(TEC_EJERCICIOS[0].id);
+  }
+  tec.ultimo = 0;
+  cancelAnimationFrame(tec.raf);
+  tec.raf = requestAnimationFrame(tecCuadro);
+}
+function tecDetener(){ cancelAnimationFrame(tec.raf); tec.raf = 0; }
+function tecElegirEjercicio(id){
+  tec.ej = TEC_EJERCICIOS.filter(e => e.id === id)[0] || TEC_EJERCICIOS[0];
+  tec.variante = 'bien'; tec.t = 0;
+  tec.yaw = tec.ej.vista.yaw; tec.pitch = tec.ej.vista.pitch;
+  document.getElementById('tecEjercicio').value = tec.ej.id;
+  document.getElementById('tecVariante').innerHTML = '<option value="bien">✅ Forma correcta</option>' +
+    tec.ej.errores.map(e => `<option value="${e.id}">⚠️ Error: ${e.nombre}</option>`).join('');
+  document.getElementById('tecVariante').value = 'bien';
+  tecTextos();
+}
+function tecElegirVariante(v){ tec.variante = v; tec.t = 0; tecTextos(); }
+function tecTextos(){
+  const ej = tec.ej;
+  const err = ej.errores.filter(e => e.id === tec.variante)[0];
+  document.getElementById('tecTexto').innerHTML = err
+    ? `<b style="color:var(--mal)">${err.nombre}.</b> ${err.texto}`
+    : '<ul style="margin:0;padding-left:18px;">' + ej.claves.map(c => `<li>${c}</li>`).join('') + '</ul>';
+  const grupos = obtenerGruposDeEjercicio(ej.nombre);
+  document.getElementById('tecMusculos').innerHTML = Object.keys(grupos).sort((a, b) => grupos[b] - grupos[a]).map(g => {
+    const w = Math.min(1, grupos[g]);
+    return `<span style="font-size:12px;padding:4px 9px;border-radius:99px;background:${colorParaIntensidad(0.35 + 0.65 * w)};color:#1a0e05;font-weight:700;">${NOMBRES_GRUPOS[g] || g}</span>`;
+  }).join('');
+}
+function tecPausa(){ tec.pausa = !tec.pausa; document.getElementById('tecBtnPausa').textContent = tec.pausa ? '▶ Seguir' : '⏸ Pausa'; }
+function tecVelocidad(){
+  const i = (TEC_VELOCIDADES.indexOf(tec.vel) + 1) % TEC_VELOCIDADES.length;
+  tec.vel = TEC_VELOCIDADES[i];
+  document.getElementById('tecBtnVel').textContent = (tec.vel === 0.25 ? '¼' : tec.vel === 0.5 ? '½' : tec.vel) + '×';
+}
+function tecVista(v){ tec.yaw = v === 'lado' ? 90 : v === 'frente' ? 0 : 40; tec.pitch = v === 'tres' ? 14 : 8; }
+function tecGestos(){
+  const c = tec.canvas; let x0 = null, y0 = null;
+  c.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; c.setPointerCapture(e.pointerId); });
+  c.addEventListener('pointermove', e => {
+    if(x0 === null) return;
+    tec.yaw += (e.clientX - x0) * 0.6; tec.pitch = Math.max(-10, Math.min(45, tec.pitch + (e.clientY - y0) * 0.3));
+    x0 = e.clientX; y0 = e.clientY;
+  });
+  const fin = () => { x0 = null; };
+  c.addEventListener('pointerup', fin); c.addEventListener('pointercancel', fin);
+}
+function tecCuadro(ahora){
+  if(!document.getElementById('tab-tecnica').classList.contains('activa')){ tec.raf = 0; return; }
+  if(tec.ultimo && !tec.pausa) tec.t += Math.min(0.1, (ahora - tec.ultimo) / 1000) * tec.vel;
+  tec.ultimo = ahora;
+  tecDibujar(tec.t);
+  tec.raf = requestAnimationFrame(tecCuadro);
+}
+function tecDibujar(t){
+  const c = tec.canvas, dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if(c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)){ c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const cuadros = tecCuadros(tec.ej, tec.variante);
+  const J = mqPose(mqPoseEnTiempo(cuadros, t), 1);
+  const esc = h * 0.78;
+  // el encuadre se fija con la primera pose de la repetición para que no se mueva mientras anima
+  const J0 = mqPose(cuadros[0].pose, 1);
+  let xmin = 9, xmax = -9;
+  Object.keys(J0).forEach(k => { if(k[0] === '_') return; const q = mqProyectar(J0[k], tec.yaw, tec.pitch); xmin = Math.min(xmin, q.x); xmax = Math.max(xmax, q.x); });
+  const cx0 = (xmin + xmax) / 2;
+  const P = pt => { const q = mqProyectar(pt, tec.yaw, tec.pitch); return {x: w / 2 + (q.x - cx0) * esc, y: h * 0.9 - q.y * esc, prof: q.prof}; };
+  // el centro horizontal se corre para que la persona quede en el medio
+  const grupos = obtenerGruposDeEjercicio(tec.ej.nombre);
+  const res = mqResaltado(grupos);
+  const color = seg => res[seg] ? colorParaIntensidad(0.4 + 0.6 * Math.min(1, res[seg])) : '#8b97a8';
+  // piso
+  const pisoY = P([0, 0, 0]).y;
+  g.strokeStyle = '#2a3441'; g.lineWidth = 2; g.beginPath(); g.moveTo(8, pisoY + 3); g.lineTo(w - 8, pisoY + 3); g.stroke();
+  const partes = [];
+  const seg = (a, b, ancho, seg_, extra) => { const A = P(J[a] || a), B = P(J[b] || b); partes.push({prof: (A.prof + B.prof) / 2, A, B, ancho: ancho * esc, col: color(seg_), extra}); };
+  ['i', 'd'].forEach(k => {
+    seg('cadera_' + k, 'rodilla_' + k, 0.058, 'muslo');
+    seg('rodilla_' + k, 'tobillo_' + k, 0.044, 'pierna');
+    seg('tobillo_' + k, 'punta_' + k, 0.032, null);
+    seg('hombro_' + k, 'codo_' + k, 0.04, 'brazo');
+    seg('codo_' + k, 'muneca_' + k, 0.034, 'antebrazo');
+  });
+  seg('cadera_i', 'cadera_d', 0.07, 'cadera');
+  seg('pelvis', 'medio', 0.1, 'lumbar');
+  seg('medio', 'cuello', 0.12, 'dorsal');
+  seg('hombro_i', 'hombro_d', 0.06, 'hombro');
+  const cab = P(J.cabeza), cue = P(J.cuello);
+  partes.push({prof: cab.prof, cabeza: true, A: cab, B: cue, ancho: 0.1 * esc, col: '#a9b4c4'});
+  // objetos
+  const ej = tec.ej;
+  if(ej.banco){
+    const a = P([0, J.pelvis[1] - 0.06, -0.3]), b = P([0, J.pelvis[1] - 0.06, 0.62]);
+    partes.push({prof: -5, A: a, B: b, ancho: 0.1 * esc, col: '#3a4658'});
+    const pata1 = P([0, 0, -0.2]), pata2 = P([0, 0, 0.5]);
+    partes.push({prof: -5, A: P([0, J.pelvis[1] - 0.06, -0.2]), B: pata1, ancho: 0.02 * esc, col: '#3a4658'});
+    partes.push({prof: -5, A: P([0, J.pelvis[1] - 0.06, 0.5]), B: pata2, ancho: 0.02 * esc, col: '#3a4658'});
+  }
+  if(ej.prop === 'barra'){
+    const m = [(J.muneca_i[0] + J.muneca_d[0]) / 2, (J.muneca_i[1] + J.muneca_d[1]) / 2, (J.muneca_i[2] + J.muneca_d[2]) / 2];
+    const a = P([m[0] - 0.42, m[1], m[2]]), b = P([m[0] + 0.42, m[1], m[2]]);
+    partes.push({prof: (a.prof + b.prof) / 2 - 0.0, A: a, B: b, ancho: 0.012 * esc, col: '#d7dde6', barra: true});
+    [-0.4, 0.4].forEach(dx => partes.push({prof: P([m[0] + dx, m[1], m[2]]).prof, A: P([m[0] + dx, m[1] - 0.09, m[2]]), B: P([m[0] + dx, m[1] + 0.09, m[2]]), ancho: 0.02 * esc, col: '#556176'}));
+  }
+  if(ej.prop === 'mancuernas'){
+    ['i', 'd'].forEach(k => { const m = J['muneca_' + k]; partes.push({prof: P(m).prof, A: P([m[0] - 0.04, m[1], m[2]]), B: P([m[0] + 0.04, m[1], m[2]]), ancho: 0.04 * esc, col: '#556176'}); });
+  }
+  partes.sort((p, q) => p.prof - q.prof);
+  g.lineCap = 'round';
+  partes.forEach(p => {
+    g.strokeStyle = p.col; g.fillStyle = p.col; g.lineWidth = Math.max(2, p.ancho);
+    if(p.cabeza){ g.beginPath(); g.arc(p.A.x, p.A.y, p.ancho * 0.62, 0, 6.2832); g.fill(); return; }
+    g.beginPath(); g.moveTo(p.A.x, p.A.y); g.lineTo(p.B.x, p.B.y); g.stroke();
+  });
+  // articulaciones
+  g.fillStyle = '#1a2330';
+  ['rodilla_i', 'rodilla_d', 'codo_i', 'codo_d'].forEach(k => { const q = P(J[k]); g.beginPath(); g.arc(q.x, q.y, 2.5, 0, 6.2832); g.fill(); });
+}
+
 
 let modoMusculos = 'sesion';       // 'sesion' | 'periodo' | 'recup'
 let periodoMusculosDias = 30;      // 7 | 30 | 90 | null (null = todo)
